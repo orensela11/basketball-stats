@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="BB Stats">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#1d2a44">
+  <title>Basketball Stats</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <main id="game-screen">
+    <div class="toolbar">
+      <button id="add-player">Add player</button>
+      <button id="load-roster">Load roster…</button>
+      <button id="remove" class="gap">Remove</button>
+      <span class="spacer"></span>
+      <button id="past-games">Past games</button>
+      <button id="end-game" class="danger">End game</button>
+    </div>
+    <input id="roster-file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden>
+
+    <section id="actions" class="panel">
+      <h2 id="actions-title">Record a stat</h2>
+      <div id="action-rows"></div>
+    </section>
+
+    <section id="picker" class="panel" hidden>
+      <h2 id="picker-prompt"></h2>
+      <div id="picker-buttons"></div>
+      <div class="right"><button id="picker-cancel">Cancel</button></div>
+    </section>
+
+    <div class="table-wrap">
+      <table id="stats-table">
+        <thead></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <p id="status">Add players or load a roster, then record stats.</p>
+  </main>
+
+  <main id="final-screen" hidden>
+    <div class="toolbar">
+      <h1 id="final-title">Basketball Stats - Final</h1>
+      <span class="spacer"></span>
+      <button id="final-share">Share / Save…</button>
+      <button id="final-copy">Copy table</button>
+      <button id="final-delete" class="danger" hidden>Delete</button>
+      <button id="final-close">New game</button>
+    </div>
+    <p id="final-note"></p>
+    <pre id="final-text"></pre>
+  </main>
+
+  <dialog id="add-dialog">
+    <form method="dialog">
+      <h2>Add player</h2>
+      <label>Number (00-99) <input id="add-number" inputmode="numeric" autocomplete="off" maxlength="2"></label>
+      <label>Name (optional) <input id="add-name" autocomplete="off"></label>
+      <div class="right reverse">
+        <button value="ok" class="primary">Add</button>
+        <button value="cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="new-game-dialog">
+    <form method="dialog">
+      <h2>New game</h2>
+      <p>Start the next game with the same players?</p>
+      <div class="column">
+        <button value="keep" class="primary">Same players (stats reset to zero)</button>
+        <button value="empty">No players</button>
+        <button value="cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="games-dialog">
+    <form method="dialog">
+      <h2>Past games</h2>
+      <p id="games-empty">No finished games yet.</p>
+      <div id="games-list" class="column"></div>
+      <div class="right"><button value="cancel">Close</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
