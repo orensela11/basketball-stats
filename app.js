@@ -10,9 +10,21 @@ import {
   tableRow,
   teamTotals,
 } from "./stats.js";
+import {
+  FT_SPOT,
+  clientToCourt,
+  drawCourt,
+  drawFreeThrowLabel,
+  drawShot,
+  insideCourt,
+  isFreeThrowSpot,
+  isThreePointer,
+  spreadShots,
+} from "./court.js";
 
 const CURRENT_KEY = "bbstats.current";
 const GAMES_KEY = "bbstats.games";
+const SHOT_MAP_KEY = "bbstats.shotMap";
 const COLUMNS = tableColumns(true, true);
 
 const $ = (id) => document.getElementById(id);
@@ -21,6 +33,12 @@ let game = loadCurrent();
 let pending = null; // [label, counter] while choosing a player
 let removeMode = false;
 let shownGame = null; // finished game on the final screen
+let pendingShot = null; // {x, y, kind: "fg2" | "fg3" | "ft", made} while the shot dialog is open
+const courtMarks = drawCourt($("court")); // SVG layer for the flash circles on the live court
+
+const FLASH_MS = 500;
+const SHOT_LABELS = { fg2: "FG", fg3: "3P", ft: "FT" };
+const SHOT_TITLES = { fg2: "2-point field goal", fg3: "3-point field goal", ft: "Free throw" };
 
 function loadJson(key, fallback) {
   try {
@@ -31,7 +49,9 @@ function loadJson(key, fallback) {
 }
 
 function loadCurrent() {
-  return loadJson(CURRENT_KEY, null) ?? { players: {}, names: {} };
+  const current = loadJson(CURRENT_KEY, null) ?? { players: {}, names: {} };
+  current.shots ??= [];
+  return current;
 }
 
 function saveCurrent() {
@@ -174,6 +194,7 @@ function record(number) {
     setStatus(`Last: ${label} -> ${playerLabel(number)}`);
   } else if (stats[counter] > 0) {
     stats[counter] -= 1;
+    removeLastMappedShot(number, counter);
     setStatus(`Removed: ${label} from ${playerLabel(number)}`);
   } else {
     setStatus(`Nothing removed - ${playerLabel(number)} has no ${label} recorded`);
@@ -181,6 +202,94 @@ function record(number) {
   saveCurrent();
   finishAction();
   refreshTable();
+}
+
+function removeLastMappedShot(number, counter) {
+  const [kind, result] = counter.split("_");
+  const made = result === "made";
+  for (let i = game.shots.length - 1; i >= 0; i--) {
+    const s = game.shots[i];
+    if (s.n === number && s.kind === kind && s.made === made) {
+      game.shots.splice(i, 1);
+      return;
+    }
+  }
+}
+
+// ---- Shot map (live) ----
+
+function setShotMapOpen(open) {
+  $("court-panel").hidden = !open;
+  $("game-body").classList.toggle("split", open);
+  $("open-shot-map").textContent = open ? "Close shot map" : "Open shot map";
+  localStorage.setItem(SHOT_MAP_KEY, open ? "open" : "closed");
+}
+
+function toggleCourtPanel() {
+  setShotMapOpen($("court-panel").hidden);
+}
+
+function onCourtTap(event) {
+  const { x, y } = clientToCourt($("court"), event.clientX, event.clientY);
+  if (!insideCourt(x, y)) return;
+  if (!Object.keys(game.players).length) {
+    alert("Add a player first.");
+    return;
+  }
+  let kind;
+  if (isFreeThrowSpot(x, y)) kind = "ft";
+  else kind = isThreePointer(x, y) ? "fg3" : "fg2";
+  const spot = kind === "ft" ? FT_SPOT : { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 };
+  pendingShot = { ...spot, kind, made: null };
+  showShotResultStep();
+  $("shot-dialog").showModal();
+}
+
+function showShotResultStep() {
+  $("shot-title").textContent = SHOT_TITLES[pendingShot.kind];
+  $("shot-result").hidden = false;
+  $("shot-player-prompt").hidden = true;
+  $("shot-players").hidden = true;
+  $("shot-back").hidden = true;
+}
+
+function chooseShotResult(made) {
+  pendingShot.made = made;
+  const label = `${SHOT_LABELS[pendingShot.kind]} ${made ? "made" : "missed"}`;
+  $("shot-title").textContent = `${SHOT_TITLES[pendingShot.kind]} - ${made ? "made" : "missed"}`;
+  $("shot-player-prompt").textContent = `Who gets: ${label}?`;
+  const buttons = $("shot-players");
+  buttons.replaceChildren();
+  for (const number of sortedNumbers(game.players)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = playerLabel(number);
+    button.addEventListener("click", () => recordShot(number));
+    buttons.append(button);
+  }
+  $("shot-result").hidden = true;
+  $("shot-player-prompt").hidden = false;
+  $("shot-players").hidden = false;
+  $("shot-back").hidden = false;
+}
+
+function recordShot(number) {
+  const { x, y, kind, made } = pendingShot;
+  const counter = `${kind}_${made ? "made" : "missed"}`;
+  game.players[number][counter] += 1;
+  if (kind !== "ft") game.shots.push({ n: number, x, y, kind, made });
+  saveCurrent();
+  refreshTable();
+  const text = `Last: ${SHOT_LABELS[kind]} ${made ? "made" : "missed"} -> ${playerLabel(number)}`;
+  setStatus(text);
+  $("shot-dialog").close();
+  flashShot(x, y, made);
+}
+
+function flashShot(x, y, made) {
+  const circle = drawShot(courtMarks, x, y, made, "flash");
+  circle.setAttribute("r", 0.4);
+  setTimeout(() => circle.remove(), FLASH_MS);
 }
 
 // ---- Players ----
@@ -265,6 +374,9 @@ function endGame() {
   const finished = {
     stem: uniqueStem(gameFileStem(new Date()), games),
     text: finalTableText(game.players, game.names),
+    players: structuredClone(game.players),
+    names: { ...game.names },
+    shots: structuredClone(game.shots),
   };
   games.unshift(finished);
   saveGames(games);
@@ -282,8 +394,60 @@ function showFinal(finished, fromHistory) {
   $("final-delete").hidden = !fromHistory;
   $("final-close").textContent = fromHistory ? "Back" : "New game";
   $("final-close").dataset.mode = fromHistory ? "back" : "new";
+  setupShotMapControls(finished);
   $("game-screen").hidden = true;
   $("final-screen").hidden = false;
+}
+
+// ---- Shot map (finished game) ----
+
+function setupShotMapControls(finished) {
+  // Games saved before the shot map existed have no player data to draw.
+  $("map-controls").hidden = !finished.shots;
+  showStatSheet();
+  if (!finished.shots) return;
+  const select = $("map-filter");
+  select.replaceChildren(new Option("Team", "TEAM"));
+  for (const number of sortedNumbers(finished.players)) {
+    const name = finished.names[number];
+    select.append(new Option(name ? `#${number} ${name}` : `#${number}`, number));
+  }
+}
+
+function showStatSheet() {
+  $("final-map").hidden = true;
+  $("final-text").hidden = false;
+  $("map-toggle").textContent = "Show shot map";
+  $("map-note").textContent = "";
+}
+
+function toggleShotMap() {
+  if (!$("final-map").hidden) {
+    showStatSheet();
+    return;
+  }
+  $("final-map").hidden = false;
+  $("final-text").hidden = true;
+  $("map-toggle").textContent = "Show stat sheet";
+  renderFinalShotMap();
+}
+
+function renderFinalShotMap() {
+  if ($("final-map").hidden) return;
+  const choice = $("map-filter").value;
+  const { players, shots: allShots } = shownGame;
+  const shots = choice === "TEAM" ? allShots : allShots.filter((s) => s.n === choice);
+  const stats = choice === "TEAM" ? teamTotals(players) : players[choice];
+  const layer = drawCourt($("final-court"), { freeThrowMark: false });
+  for (const s of spreadShots(shots)) drawShot(layer, s.cx, s.cy, s.made);
+  drawFreeThrowLabel(layer, `FT ${stats.ft_made}/${stats.ft_made + stats.ft_missed}`);
+
+  const made = shots.filter((s) => s.made).length;
+  const attempts = stats.fg2_made + stats.fg2_missed + stats.fg3_made + stats.fg3_missed;
+  let note = `Field goals on the map: ${made}/${shots.length}`;
+  const unmapped = attempts - shots.length;
+  if (unmapped > 0) note += ` (${unmapped} more recorded with the stat buttons, not shown)`;
+  $("map-note").textContent = note;
 }
 
 function showGameScreen() {
@@ -306,9 +470,10 @@ function onNewGameClosed() {
   if (choice !== "keep" && choice !== "empty") return;
   if (choice === "keep") {
     for (const number of Object.keys(game.players)) game.players[number] = newStats();
+    game.shots = [];
     delete game.endedStem;
   } else {
-    game = { players: {}, names: {} };
+    game = { players: {}, names: {}, shots: [] };
   }
   saveCurrent();
   refreshTable();
@@ -372,6 +537,7 @@ function openPastGames() {
 buildTableHeader();
 buildActionButtons();
 refreshTable();
+setShotMapOpen(localStorage.getItem(SHOT_MAP_KEY) === "open");
 const endedGame = game.endedStem && loadGames().find((g) => g.stem === game.endedStem);
 if (endedGame) showFinal(endedGame, false);
 else if (Object.keys(game.players).length) setStatus("Game in progress restored - keep recording.");
@@ -389,6 +555,17 @@ $("final-copy").addEventListener("click", copyShown);
 $("final-delete").addEventListener("click", deleteShown);
 $("final-close").addEventListener("click", onFinalClose);
 $("new-game-dialog").addEventListener("close", onNewGameClosed);
+$("open-shot-map").addEventListener("click", toggleCourtPanel);
+$("court").addEventListener("click", onCourtTap);
+$("shot-made").addEventListener("click", () => chooseShotResult(true));
+$("shot-missed").addEventListener("click", () => chooseShotResult(false));
+$("shot-back").addEventListener("click", showShotResultStep);
+$("shot-cancel").addEventListener("click", () => $("shot-dialog").close());
+$("shot-dialog").addEventListener("close", () => {
+  pendingShot = null;
+});
+$("map-toggle").addEventListener("click", toggleShotMap);
+$("map-filter").addEventListener("change", renderFinalShotMap);
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !document.querySelector("dialog[open]")) cancelAction();
 });

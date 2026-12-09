@@ -21,31 +21,41 @@
       <button id="add-player">Add player</button>
       <button id="load-roster">Load roster…</button>
       <button id="remove" class="gap">Remove</button>
+      <button id="open-shot-map" class="gap primary">Open shot map</button>
       <span class="spacer"></span>
       <button id="past-games">Past games</button>
       <button id="end-game" class="danger">End game</button>
     </div>
     <input id="roster-file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden>
 
-    <section id="actions" class="panel">
-      <h2 id="actions-title">Record a stat</h2>
-      <div id="action-rows"></div>
-    </section>
+    <div id="game-body" class="game-body">
+      <section id="court-panel" class="court-panel" hidden>
+        <svg id="court" class="court"></svg>
+        <p class="hint">Tap where the shot was taken. Tap the X for a free throw.</p>
+      </section>
 
-    <section id="picker" class="panel" hidden>
-      <h2 id="picker-prompt"></h2>
-      <div id="picker-buttons"></div>
-      <div class="right"><button id="picker-cancel">Cancel</button></div>
-    </section>
+      <div class="stats-panel">
+        <section id="actions" class="panel">
+          <h2 id="actions-title">Record a stat</h2>
+          <div id="action-rows"></div>
+        </section>
 
-    <div class="table-wrap">
-      <table id="stats-table">
-        <thead></thead>
-        <tbody></tbody>
-      </table>
+        <section id="picker" class="panel" hidden>
+          <h2 id="picker-prompt"></h2>
+          <div id="picker-buttons"></div>
+          <div class="right"><button id="picker-cancel">Cancel</button></div>
+        </section>
+
+        <div class="table-wrap">
+          <table id="stats-table">
+            <thead></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+
+        <p id="status">Add players or load a roster, then record stats.</p>
+      </div>
     </div>
-
-    <p id="status">Add players or load a roster, then record stats.</p>
   </main>
 
   <main id="final-screen" hidden>
@@ -58,8 +68,29 @@
       <button id="final-close">New game</button>
     </div>
     <p id="final-note"></p>
+    <div id="map-controls" class="toolbar">
+      <label for="map-filter">Shot map for</label>
+      <select id="map-filter"></select>
+      <button id="map-toggle">Show shot map</button>
+      <span id="map-note"></span>
+    </div>
+    <div id="final-map" class="court-wrap" hidden><svg id="final-court" class="court"></svg></div>
     <pre id="final-text"></pre>
   </main>
+
+  <dialog id="shot-dialog">
+    <h2 id="shot-title"></h2>
+    <div id="shot-result" class="result-buttons">
+      <button type="button" id="shot-made" class="made">Made</button>
+      <button type="button" id="shot-missed" class="missed">Missed</button>
+    </div>
+    <p id="shot-player-prompt" hidden></p>
+    <div id="shot-players" hidden></div>
+    <div class="right">
+      <button type="button" id="shot-back" hidden>Back</button>
+      <button type="button" id="shot-cancel">Cancel</button>
+    </div>
+  </dialog>
 
   <dialog id="add-dialog">
     <form method="dialog">
