@@ -16,7 +16,7 @@ const FT_LINE_Y = 5.8;
 const FT_CIRCLE_RADIUS = 1.8;
 export const FT_SPOT = { x: CENTER_X, y: FT_LINE_Y };
 const FT_TAP_RADIUS = 0.6;
-const SHOT_RADIUS = 0.22;
+export const SHOT_RADIUS = 0.22;
 const SPREAD_RADIUS = 0.25;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -82,28 +82,47 @@ function el(name, attrs, parent) {
   return node;
 }
 
+const rectPath = (x, y, w, h) => `M${x} ${y} h${w} v${h} h${-w} Z`;
+const circlePath = (cx, cy, r) => `M${cx - r} ${cy} a${r} ${r} 0 1 0 ${2 * r} 0 a${r} ${r} 0 1 0 ${-2 * r} 0`;
+
+// Court markings as SVG path data, shared by the on-screen SVG and the exported images.
+// Kinds: floor, lane, line, dashed, three, backboard, rim.
+export function courtPaths() {
+  const [vx, vy, vw, vh] = VIEW_BOX;
+  const ftLeft = CENTER_X - FT_CIRCLE_RADIUS;
+  const ftRight = CENTER_X + FT_CIRCLE_RADIUS;
+  const left = CORNER_OFFSET;
+  const right = COURT_WIDTH - CORNER_OFFSET;
+  const r = FT_CIRCLE_RADIUS;
+  return [
+    { kind: "floor", d: rectPath(vx, vy, vw, vh) },
+    { kind: "line", d: rectPath(0, 0, COURT_WIDTH, COURT_LENGTH) },
+    { kind: "lane", d: rectPath(CENTER_X - LANE_HALF_WIDTH, 0, 2 * LANE_HALF_WIDTH, FT_LINE_Y) },
+    { kind: "line", d: `M${ftLeft} ${FT_LINE_Y} A${r} ${r} 0 0 0 ${ftRight} ${FT_LINE_Y}` },
+    { kind: "dashed", d: `M${ftLeft} ${FT_LINE_Y} A${r} ${r} 0 0 1 ${ftRight} ${FT_LINE_Y}` },
+    {
+      kind: "three",
+      d: `M${left} 0 L${left} ${CORNER_END_Y} A${THREE_RADIUS} ${THREE_RADIUS} 0 0 0 ${right} ${CORNER_END_Y} L${right} 0`,
+    },
+    { kind: "line", d: `M6.25 1.2 L6.25 ${BASKET.y} A1.25 1.25 0 0 0 8.75 ${BASKET.y} L8.75 1.2` },
+    { kind: "line", d: `M${CENTER_X - 1.8} ${COURT_LENGTH} A1.8 1.8 0 0 1 ${CENTER_X + 1.8} ${COURT_LENGTH}` },
+    { kind: "backboard", d: `M${CENTER_X - 0.9} 1.2 L${CENTER_X + 0.9} 1.2` },
+    { kind: "rim", d: circlePath(BASKET.x, BASKET.y, 0.225) },
+  ];
+}
+
+const SVG_CLASSES = { lane: "court-lane", dashed: "dashed", three: "three-line", backboard: "backboard", line: "" };
+
 export function drawCourt(svg, { freeThrowMark = true } = {}) {
   svg.replaceChildren();
   svg.setAttribute("viewBox", VIEW_BOX.join(" "));
-  const [vx, vy, vw, vh] = VIEW_BOX;
-  el("rect", { x: vx, y: vy, width: vw, height: vh, class: "court-floor" }, svg);
-  const lines = el("g", { class: "court-lines" }, svg);
-  el("rect", { x: 0, y: 0, width: COURT_WIDTH, height: COURT_LENGTH }, lines);
-  el("rect", { x: CENTER_X - LANE_HALF_WIDTH, y: 0, width: 2 * LANE_HALF_WIDTH, height: FT_LINE_Y, class: "court-lane" }, lines);
-  const ftLeft = CENTER_X - FT_CIRCLE_RADIUS;
-  const ftRight = CENTER_X + FT_CIRCLE_RADIUS;
-  el("path", { d: `M${ftLeft} ${FT_LINE_Y} A${FT_CIRCLE_RADIUS} ${FT_CIRCLE_RADIUS} 0 0 0 ${ftRight} ${FT_LINE_Y}` }, lines);
-  el("path", { d: `M${ftLeft} ${FT_LINE_Y} A${FT_CIRCLE_RADIUS} ${FT_CIRCLE_RADIUS} 0 0 1 ${ftRight} ${FT_LINE_Y}`, class: "dashed" }, lines);
-  const left = CORNER_OFFSET;
-  const right = COURT_WIDTH - CORNER_OFFSET;
-  el("path", {
-    d: `M${left} 0 L${left} ${CORNER_END_Y} A${THREE_RADIUS} ${THREE_RADIUS} 0 0 0 ${right} ${CORNER_END_Y} L${right} 0`,
-    class: "three-line",
-  }, lines);
-  el("path", { d: `M6.25 1.2 L6.25 ${BASKET.y} A1.25 1.25 0 0 0 8.75 ${BASKET.y} L8.75 1.2` }, lines);
-  el("path", { d: `M${CENTER_X - 1.8} ${COURT_LENGTH} A1.8 1.8 0 0 1 ${CENTER_X + 1.8} ${COURT_LENGTH}` }, lines);
-  el("line", { x1: CENTER_X - 0.9, y1: 1.2, x2: CENTER_X + 0.9, y2: 1.2, class: "backboard" }, lines);
-  el("circle", { cx: BASKET.x, cy: BASKET.y, r: 0.225, class: "rim" }, svg);
+  const lines = el("g", { class: "court-lines" });
+  for (const { kind, d } of courtPaths()) {
+    if (kind === "floor") el("path", { d, class: "court-floor" }, svg);
+    else if (kind === "rim") el("path", { d, class: "rim" }, svg);
+    else el("path", { d, class: SVG_CLASSES[kind] }, lines);
+    if (kind === "floor") svg.append(lines);
+  }
   if (freeThrowMark) {
     const mark = el("g", { class: "ft-mark" }, svg);
     const d = 0.3;

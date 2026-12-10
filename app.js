@@ -22,6 +22,7 @@ import {
   isThreePointer,
   spreadShots,
 } from "./court.js";
+import { parseReport, reportFiles } from "./export.js";
 
 const CURRENT_KEY = "bbstats.current";
 const GAMES_KEY = "bbstats.games";
@@ -490,21 +491,132 @@ function onNewGameClosed() {
   showGameScreen();
 }
 
-async function shareShown() {
-  const file = new File([shownGame.text + "\n"], `${shownGame.stem}.txt`, { type: "text/plain" });
-  if (navigator.canShare?.({ files: [file] })) {
+// ---- Share / Save ----
+
+const SHARE_GROUPS = {
+  images: { title: "Images (JPG)", checked: true },
+  text: { title: "Text table", checked: false },
+  app: {
+    title: "For another Basketball Stats user",
+    note: "They open it in the app with Past games → Import report…",
+    checked: false,
+  },
+};
+let shareFiles = new Map(); // file name -> File, prepared when the dialog opens
+
+// The files are prepared before Share is tapped: Safari only allows sharing
+// straight from a tap, not after a long wait.
+async function openShareDialog() {
+  const report = shownGame;
+  const entries = reportFiles(report);
+  const list = $("share-list");
+  list.replaceChildren();
+  let group = null;
+  for (const entry of entries) {
+    if (entry.group !== group) {
+      group = entry.group;
+      const heading = document.createElement("h3");
+      heading.textContent = SHARE_GROUPS[group].title;
+      list.append(heading);
+      if (SHARE_GROUPS[group].note) {
+        const note = document.createElement("p");
+        note.className = "note";
+        note.textContent = SHARE_GROUPS[group].note;
+        list.append(note);
+      }
+    }
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = entry.name;
+    box.checked = SHARE_GROUPS[group].checked;
+    box.addEventListener("change", updateShareButton);
+    label.append(box, entry.name);
+    list.append(label);
+  }
+  shareFiles = new Map();
+  $("share-go").disabled = true;
+  $("share-status").textContent = "Preparing files…";
+  $("share-dialog").showModal();
+  try {
+    for (const entry of entries) {
+      if (shownGame !== report || !$("share-dialog").open) return;
+      shareFiles.set(entry.name, await entry.build());
+    }
+  } catch (e) {
+    $("share-status").textContent = `Could not prepare the files: ${e.message}`;
+    return;
+  }
+  $("share-status").textContent = "";
+  updateShareButton();
+}
+
+function selectedShareNames() {
+  return [...$("share-list").querySelectorAll("input:checked")].map((box) => box.value);
+}
+
+function updateShareButton() {
+  const count = selectedShareNames().length;
+  const ready = shareFiles.size === $("share-list").querySelectorAll("input").length;
+  $("share-go").disabled = !ready || count === 0;
+  $("share-go").textContent = count === 1 ? "Share 1 file" : `Share ${count} files`;
+}
+
+function selectAllShare(checked) {
+  for (const box of $("share-list").querySelectorAll("input")) box.checked = checked;
+  updateShareButton();
+}
+
+async function shareSelected() {
+  const files = selectedShareNames().map((name) => shareFiles.get(name));
+  if (navigator.canShare?.({ files })) {
     try {
-      await navigator.share({ files: [file], title: shownGame.stem });
+      await navigator.share({ files, title: shownGame.stem });
+      $("share-dialog").close();
     } catch (e) {
       if (e.name !== "AbortError") alert(`Could not share: ${e.message}`);
     }
     return;
   }
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(file);
-  link.download = file.name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+  // Browsers without file sharing (for example on a computer) download the files instead.
+  for (const file of files) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(file);
+    link.download = file.name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  $("share-dialog").close();
+}
+
+// ---- Import a report from another user ----
+
+async function onImportChosen() {
+  const file = $("import-file").files[0];
+  $("import-file").value = "";
+  if (!file) return;
+  let report;
+  try {
+    report = parseReport(await file.text());
+  } catch (e) {
+    alert(e.message);
+    return;
+  }
+  const games = loadGames();
+  const existing = games.find((g) => g.stem === report.stem);
+  if (existing && existing.text === report.text) {
+    alert(`${report.stem} is already in Past games.`);
+    $("games-dialog").close();
+    showFinal(existing, true);
+    return;
+  }
+  report.stem = uniqueStem(report.stem, games);
+  games.unshift(report);
+  saveGames(games);
+  $("games-dialog").close();
+  showFinal(report, true);
+  $("final-note").textContent = `Imported ${report.stem} - saved in Past games.`;
 }
 
 async function copyShown() {
@@ -635,7 +747,13 @@ $("picker-cancel").addEventListener("click", cancelAction);
 $("end-game").addEventListener("click", endGame);
 $("past-games").addEventListener("click", openPastGames);
 $("final-past-games").addEventListener("click", openPastGames);
-$("final-share").addEventListener("click", shareShown);
+$("final-share").addEventListener("click", openShareDialog);
+$("share-go").addEventListener("click", shareSelected);
+$("share-cancel").addEventListener("click", () => $("share-dialog").close());
+$("share-all").addEventListener("click", () => selectAllShare(true));
+$("share-none").addEventListener("click", () => selectAllShare(false));
+$("import-report").addEventListener("click", () => $("import-file").click());
+$("import-file").addEventListener("change", onImportChosen);
 $("final-copy").addEventListener("click", copyShown);
 $("final-delete").addEventListener("click", deleteShown);
 $("final-continue").addEventListener("click", continueShown);

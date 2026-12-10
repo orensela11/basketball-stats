@@ -80,6 +80,21 @@
     <pre id="final-text"></pre>
   </main>
 
+  <dialog id="share-dialog">
+    <h2>Share / Save report</h2>
+    <p class="dialog-hint">Tick the files you want, then tap Share. On the iPad you can save them to Photos or Files, or send them by WhatsApp or Mail.</p>
+    <div class="share-select">
+      <button type="button" id="share-all">Select all</button>
+      <button type="button" id="share-none">Select none</button>
+    </div>
+    <div id="share-list" class="share-list"></div>
+    <p id="share-status"></p>
+    <div class="right">
+      <button type="button" id="share-go" class="primary">Share</button>
+      <button type="button" id="share-cancel">Cancel</button>
+    </div>
+  </dialog>
+
   <dialog id="shot-dialog">
     <h2 id="shot-title"></h2>
     <div id="shot-result" class="result-buttons">
@@ -124,7 +139,9 @@
       <p id="games-empty">No finished games yet.</p>
       <p id="games-hint">Tap a game to open it. Tick two or more games to merge them into one report.</p>
       <div id="games-list" class="column"></div>
+      <input id="import-file" type="file" accept=".json,application/json" hidden>
       <div class="right">
+        <button type="button" id="import-report">Import report…</button>
         <button type="button" id="merge-games" class="primary" disabled>Merge selected</button>
         <button value="cancel">Close</button>
       </div>

@@ -549,3 +549,63 @@ dialog input {
 button:disabled {
   opacity: 0.45;
 }
+
+#share-dialog {
+  width: min(620px, 94vw);
+}
+
+.dialog-hint,
+#share-status {
+  margin-top: 0;
+  color: #555c6b;
+  font-size: 15px;
+}
+
+.share-select {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.share-select button {
+  min-height: 44px;
+}
+
+.share-list {
+  max-height: 50vh;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px 12px;
+  margin-bottom: 10px;
+}
+
+.share-list h3 {
+  font-size: 14px;
+  color: #555c6b;
+  margin: 12px 0 2px;
+}
+
+.share-list .note {
+  font-size: 13px;
+  color: #555c6b;
+  margin: 0 0 4px;
+}
+
+dialog .share-list label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  margin: 0;
+  font-weight: 400;
+  font-size: 15px;
+  word-break: break-all;
+}
+
+dialog .share-list input {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  flex: 0 0 auto;
+}
