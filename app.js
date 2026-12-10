@@ -17,9 +17,9 @@ import {
   drawCourt,
   drawFreeThrowLabel,
   drawShot,
-  insideCourt,
   isFreeThrowSpot,
   isThreePointer,
+  snapToCourt,
   spreadShots,
 } from "./court.js";
 import { parseReport, reportFiles } from "./export.js";
@@ -232,8 +232,10 @@ function toggleCourtPanel() {
 }
 
 function onCourtTap(event) {
-  const { x, y } = clientToCourt($("court"), event.clientX, event.clientY);
-  if (!insideCourt(x, y)) return;
+  const tapped = clientToCourt($("court"), event.clientX, event.clientY);
+  const point = snapToCourt(tapped.x, tapped.y);
+  if (!point) return;
+  const { x, y } = point;
   if (!Object.keys(game.players).length) {
     alert("Add a player first.");
     return;

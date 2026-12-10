@@ -8,7 +8,8 @@ export const VIEW_BOX = [-MARGIN, -MARGIN, COURT_WIDTH + 2 * MARGIN, COURT_LENGT
 const CENTER_X = COURT_WIDTH / 2;
 export const BASKET = { x: CENTER_X, y: 1.575 };
 const THREE_RADIUS = 6.75;
-const CORNER_OFFSET = 0.9;
+// FIBA puts the corner line 0.9 m from the sideline; 1.5 m leaves room to tap a corner 3.
+const CORNER_OFFSET = 1.5;
 const CORNER_HALF_WIDTH = CENTER_X - CORNER_OFFSET;
 const CORNER_END_Y = BASKET.y + Math.sqrt(THREE_RADIUS ** 2 - CORNER_HALF_WIDTH ** 2);
 const LANE_HALF_WIDTH = 2.45;
@@ -23,6 +24,14 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 export function insideCourt(x, y) {
   return x >= 0 && x <= COURT_WIDTH && y >= 0 && y <= COURT_LENGTH;
+}
+
+// A tap on the strip just outside the court lines counts as a shot from the edge of the court.
+// Returns null for taps outside the drawing.
+export function snapToCourt(x, y) {
+  const [vx, vy, vw, vh] = VIEW_BOX;
+  if (x < vx || x > vx + vw || y < vy || y > vy + vh) return null;
+  return { x: Math.min(Math.max(x, 0), COURT_WIDTH), y: Math.min(Math.max(y, 0), COURT_LENGTH) };
 }
 
 export function isFreeThrowSpot(x, y) {
