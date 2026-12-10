@@ -1,6 +1,6 @@
 // Builds the files offered by Share / Save: JPG images of the stat sheet and shot maps,
 // the text table, and a report file another copy of the app can import.
-import { sortedNumbers, tableColumns, tableRow, teamTotals } from "./stats.js";
+import { playingFor, sortedNumbers, tableColumns, tableRow, teamTotals } from "./stats.js";
 import { FT_SPOT, SHOT_RADIUS, VIEW_BOX, courtPaths, spreadShots } from "./court.js";
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif";
@@ -68,8 +68,12 @@ export function reportFiles(report) {
 // ---- Report file for another copy of the app ----
 
 export function serializeReport(report) {
-  const { stem, text, players, names, shots, mergedFrom } = report;
-  return JSON.stringify({ app: REPORT_APP, version: REPORT_VERSION, report: { stem, text, players, names, shots, mergedFrom } });
+  const { stem, text, players, names, shots, mergedFrom, playing, liveRotation } = report;
+  return JSON.stringify({
+    app: REPORT_APP,
+    version: REPORT_VERSION,
+    report: { stem, text, players, names, shots, mergedFrom, playing, liveRotation },
+  });
 }
 
 // Returns the report, or throws an Error with a message for the user.
@@ -89,6 +93,8 @@ export function parseReport(content) {
     report.players = r.players;
     report.names = r.names;
     report.shots = r.shots;
+    if (r.playing?.seconds && r.playing.plusMinus) report.playing = r.playing;
+    if (r.liveRotation?.onCourt) report.liveRotation = r.liveRotation;
   }
   if (Array.isArray(r.mergedFrom)) report.mergedFrom = r.mergedFrom;
   return report;
@@ -138,10 +144,11 @@ function drawHeader(ctx, lines, subtitle, x, y) {
 }
 
 export async function statSheetJpeg(report) {
-  const { players, names, stem } = report;
-  const columns = tableColumns(true, true);
-  const rows = sortedNumbers(players).map((n) => tableRow(n, players[n], names, true));
-  const team = tableRow("TEAM", teamTotals(players), names, true);
+  const { players, names, stem, playing } = report;
+  const columns = tableColumns(true, true, !!playing);
+  const time = (label) => (playing ? playingFor(playing, label) : null);
+  const rows = sortedNumbers(players).map((n) => tableRow(n, players[n], names, true, time(n)));
+  const team = tableRow("TEAM", teamTotals(players), names, true, time("TEAM"));
   const fontSize = 26;
   const pad = 16;
   const rowHeight = 50;

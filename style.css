@@ -554,6 +554,117 @@ button:disabled {
   width: min(620px, 94vw);
 }
 
+#game-clock {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--navy);
+  margin-left: 6px;
+}
+
+tr.on-court td:first-child {
+  box-shadow: inset 5px 0 0 #27ae60;
+  font-weight: 700;
+}
+
+.error {
+  color: var(--red);
+  font-weight: 600;
+  margin: 0 0 10px;
+}
+
+.error:empty {
+  display: none;
+}
+
+.quarter-buttons {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.quarter-buttons button {
+  min-height: 70px;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+#starters-dialog,
+#sub-dialog {
+  width: min(640px, 94vw);
+}
+
+.lineup-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+  max-height: 50vh;
+  overflow: auto;
+  margin-bottom: 12px;
+}
+
+.lineup-list button {
+  position: relative;
+  min-height: 58px;
+  font-weight: 600;
+}
+
+.lineup-list button.chosen {
+  background: #fff4e9;
+  border: 2px solid var(--orange);
+}
+
+.lineup-list button[data-order]::after {
+  content: attr(data-order);
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--orange);
+  color: #fff;
+  font-size: 14px;
+  line-height: 24px;
+}
+
+.sub-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+.sub-columns h3 {
+  font-size: 15px;
+  color: #555c6b;
+  margin: 0 0 6px;
+}
+
+.sub-columns .lineup-list {
+  grid-template-columns: 1fr;
+}
+
+#sub-summary,
+#sub-changes,
+#end-score {
+  margin-top: 0;
+  font-weight: 600;
+  white-space: pre-line;
+}
+
+.clock-inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+dialog .clock-inputs input {
+  width: 90px;
+  margin: 0;
+  text-align: center;
+}
+
 .dialog-hint,
 #share-status {
   margin-top: 0;

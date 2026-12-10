@@ -1,4 +1,5 @@
 // Stat model and table rendering. Mirrors basketball_stats.py and basketball_stats_gui.py.
+import { formatClock, formatPlusMinus } from "./rotation.js";
 
 export const COUNTERS = [
   "fg2_made", "fg2_missed", "fg3_made", "fg3_missed", "ft_made", "ft_missed",
@@ -64,7 +65,7 @@ function percentage(made, missed) {
   return attempts ? `${toFixed1((100 * made) / attempts)}%` : "-";
 }
 
-export function tableColumns(withNames = false, withPercentages = false) {
+export function tableColumns(withNames = false, withPercentages = false, withPlaying = false) {
   const columns = [...COLUMNS];
   if (withPercentages) {
     columns.splice(columns.indexOf("FG") + 1, 0, "FG%");
@@ -72,10 +73,24 @@ export function tableColumns(withNames = false, withPercentages = false) {
     columns.splice(columns.indexOf("FT") + 1, 0, "FT%");
   }
   if (withNames) columns.splice(1, 0, "Name");
+  if (withPlaying) {
+    columns.splice(withNames ? 2 : 1, 0, "MIN");
+    columns.push("+/-");
+  }
   return columns;
 }
 
-export function tableRow(label, s, names = null, withPercentages = false) {
+// Minutes and plus/minus for one table row. The TEAM row shows the total minutes
+// played and the score margin while minutes were tracked.
+export function playingFor(playing, label) {
+  if (label === "TEAM") {
+    const seconds = Object.values(playing.seconds).reduce((a, b) => a + b, 0);
+    return { seconds, plusMinus: playing.teamPlusMinus };
+  }
+  return { seconds: playing.seconds[label] ?? 0, plusMinus: playing.plusMinus[label] ?? 0 };
+}
+
+export function tableRow(label, s, names = null, withPercentages = false, time = null) {
   const values = [
     label,
     shooting(s.fg2_made, s.fg2_missed),
@@ -97,6 +112,10 @@ export function tableRow(label, s, names = null, withPercentages = false) {
     values.splice(6, 0, percentage(s.ft_made, s.ft_missed));
   }
   if (names !== null) values.splice(1, 0, names[label] ?? "");
+  if (time) {
+    values.splice(names !== null ? 2 : 1, 0, formatClock(time.seconds));
+    values.push(formatPlusMinus(time.plusMinus));
+  }
   return values;
 }
 
@@ -104,10 +123,11 @@ export function sortedNumbers(players) {
   return Object.keys(players).sort();
 }
 
-export function renderTable(players, names = null, withPercentages = false) {
-  const columns = tableColumns(names !== null, withPercentages);
-  const rows = sortedNumbers(players).map((n) => tableRow(n, players[n], names, withPercentages));
-  const team = tableRow("TEAM", teamTotals(players), names, withPercentages);
+export function renderTable(players, names = null, withPercentages = false, playing = null) {
+  const columns = tableColumns(names !== null, withPercentages, !!playing);
+  const time = (label) => (playing ? playingFor(playing, label) : null);
+  const rows = sortedNumbers(players).map((n) => tableRow(n, players[n], names, withPercentages, time(n)));
+  const team = tableRow("TEAM", teamTotals(players), names, withPercentages, time("TEAM"));
   const all = [...rows, team];
   const widths = columns.map((col, i) =>
     Math.max(col.length, MIN_WIDTHS[col] ?? 0, ...all.map((r) => r[i].length))
@@ -122,16 +142,22 @@ export function renderTable(players, names = null, withPercentages = false) {
   return lines.join("\n");
 }
 
-export function finalTableText(players, names, title = "Basketball Stats - Final") {
-  return `${title}\n\n` + renderTable(players, names, true);
+export function finalTableText(players, names, title = "Basketball Stats - Final", playing = null) {
+  if (playing?.opponent !== undefined) {
+    title += `\nScore: ${points(teamTotals(players))} - ${playing.opponent} (opponent)`;
+  }
+  return `${title}\n\n` + renderTable(players, names, true, playing);
 }
 
 // Adds up finished games player by player (matched by number). A player's name comes
-// from the first game in `games` that has one.
+// from the first game in `games` that has one. Minutes and plus/minus come from the
+// games where they were tracked (`playingGames` of them), null if none.
 export function mergeGames(games) {
   const players = {};
   const names = {};
   const shots = [];
+  let playing = null;
+  let playingGames = 0;
   for (const g of games) {
     for (const [number, stats] of Object.entries(g.players)) {
       players[number] ??= newStats();
@@ -139,8 +165,15 @@ export function mergeGames(games) {
       if (g.names[number] && !names[number]) names[number] = g.names[number];
     }
     shots.push(...g.shots);
+    if (g.playing) {
+      playing ??= { seconds: {}, plusMinus: {}, teamPlusMinus: 0 };
+      playingGames += 1;
+      for (const [n, v] of Object.entries(g.playing.seconds)) playing.seconds[n] = (playing.seconds[n] ?? 0) + v;
+      for (const [n, v] of Object.entries(g.playing.plusMinus)) playing.plusMinus[n] = (playing.plusMinus[n] ?? 0) + v;
+      playing.teamPlusMinus += g.playing.teamPlusMinus;
+    }
   }
-  return { players, names, shots };
+  return { players, names, shots, playing, playingGames };
 }
 
 export function normalizeNumber(text) {

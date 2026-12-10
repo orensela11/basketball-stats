@@ -6,11 +6,26 @@ import {
   newStats,
   normalizeNumber,
   parseRoster,
+  playingFor,
+  points,
   sortedNumbers,
   tableColumns,
   tableRow,
   teamTotals,
 } from "./stats.js";
+import {
+  finishRotation,
+  formatClock,
+  hasStarted,
+  lineupSize,
+  liveTotals,
+  newRotation,
+  parseWhole,
+  randomLineup,
+  startQuarter,
+  substitute,
+  substitutionProblem,
+} from "./rotation.js";
 import {
   FT_SPOT,
   clientToCourt,
@@ -27,7 +42,7 @@ import { parseReport, reportFiles } from "./export.js";
 const CURRENT_KEY = "bbstats.current";
 const GAMES_KEY = "bbstats.games";
 const SHOT_MAP_KEY = "bbstats.shotMap";
-const COLUMNS = tableColumns(true, true);
+let columns = []; // live table columns; MIN and +/- appear once minutes are tracked
 
 const $ = (id) => document.getElementById(id);
 
@@ -87,13 +102,13 @@ function hasPlayers() {
 
 function buildTableHeader() {
   const tr = document.createElement("tr");
-  for (const col of COLUMNS) {
+  for (const col of columns) {
     const th = document.createElement("th");
     th.textContent = col;
     if (col === "Name") th.className = "name";
     tr.append(th);
   }
-  $("stats-table").tHead.append(tr);
+  $("stats-table").tHead.replaceChildren(tr);
 }
 
 function appendRow(tbody, values, className) {
@@ -102,19 +117,43 @@ function appendRow(tbody, values, className) {
   values.forEach((v, i) => {
     const td = document.createElement("td");
     td.textContent = v;
-    if (COLUMNS[i] === "Name") td.className = "name";
+    if (columns[i] === "Name") td.className = "name";
     tr.append(td);
   });
   tbody.append(tr);
 }
 
+function teamScore() {
+  return points(teamTotals(game.players));
+}
+
 function refreshTable() {
+  const rot = game.rotation;
+  const playing = rot ? liveTotals(rot, teamScore()) : null;
+  const wanted = tableColumns(true, true, !!playing);
+  if (wanted.join() !== columns.join()) {
+    columns = wanted;
+    buildTableHeader();
+  }
+  const time = (label) => (playing ? playingFor(playing, label) : null);
   const tbody = $("stats-table").tBodies[0];
   tbody.replaceChildren();
   for (const number of sortedNumbers(game.players)) {
-    appendRow(tbody, tableRow(number, game.players[number], game.names, true));
+    const onCourt = rot?.onCourt.includes(number);
+    appendRow(tbody, tableRow(number, game.players[number], game.names, true, time(number)), onCourt ? "on-court" : "");
   }
-  appendRow(tbody, tableRow("TEAM", teamTotals(game.players), game.names, true), "team");
+  appendRow(tbody, tableRow("TEAM", teamTotals(game.players), game.names, true, time("TEAM")), "team");
+  refreshClock();
+}
+
+function refreshClock() {
+  const rot = game.rotation;
+  $("game-clock").hidden = !rot;
+  if (!rot) return;
+  $("game-clock").textContent =
+    rot.quarter === null
+      ? "Starting 5 set - press Quarter to start"
+      : `Q${rot.quarter} ${formatClock(rot.clock)} · ${teamScore()}-${rot.opp}`;
 }
 
 // ---- Recording ----
@@ -141,12 +180,19 @@ function chooseAction(label, counter) {
   showPicker();
 }
 
+// Once the app knows who is on the court, new stats go to those players only.
+// Remove still lists everyone, so a benched player's stat can be corrected.
+function playersToCredit() {
+  const onCourt = game.rotation?.onCourt ?? [];
+  return !removeMode && onCourt.length ? [...onCourt].sort() : sortedNumbers(game.players);
+}
+
 function showPicker() {
   const [label] = pending;
   $("picker-prompt").textContent = removeMode ? `Remove ${label} from whom?` : `Who gets: ${label}?`;
   const buttons = $("picker-buttons");
   buttons.replaceChildren();
-  for (const number of sortedNumbers(game.players)) {
+  for (const number of playersToCredit()) {
     const button = document.createElement("button");
     button.textContent = playerLabel(number);
     button.addEventListener("click", () => record(number));
@@ -264,7 +310,7 @@ function chooseShotResult(made) {
   $("shot-player-prompt").textContent = `Who gets: ${label}?`;
   const buttons = $("shot-players");
   buttons.replaceChildren();
-  for (const number of sortedNumbers(game.players)) {
+  for (const number of playersToCredit()) {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = playerLabel(number);
@@ -362,6 +408,201 @@ async function onRosterChosen() {
   else if (!players.length) alert("No players found in the file.");
 }
 
+// ---- Minutes and plus/minus ----
+
+const numbersText = (numbers) => numbers.map((n) => `#${n}`).join(" ");
+
+function readScore(id, errorId) {
+  const score = parseWhole($(id).value, 999);
+  if (score === null) $(errorId).textContent = "Enter the opponent score (a whole number).";
+  return score;
+}
+
+function openQuarter() {
+  if (!hasPlayers()) return;
+  cancelAction();
+  const rot = game.rotation;
+  const running = rot && rot.quarter !== null;
+  $("quarter-opp-label").textContent = running ? `Opponent score at the end of Q${rot.quarter}` : "Opponent score now";
+  $("quarter-opp").value = String(rot?.opp ?? 0);
+  $("quarter-error").textContent = "";
+  const buttons = $("quarter-buttons");
+  buttons.replaceChildren();
+  for (const q of [1, 2, 3, 4]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = `Q${q}`;
+    if (running && q === rot.quarter) button.className = "primary";
+    button.addEventListener("click", () => chooseQuarter(q));
+    buttons.append(button);
+  }
+  $("quarter-dialog").showModal();
+}
+
+function chooseQuarter(q) {
+  const opp = readScore("quarter-opp", "quarter-error");
+  if (opp === null) return;
+  let rot = game.rotation;
+  if (rot && rot.quarter !== null && q <= rot.quarter) {
+    const question =
+      q === rot.quarter
+        ? `Restart Q${q} with the clock at 10:00?`
+        : `Go back to Q${q}? The time left in Q${rot.quarter} is counted as played.`;
+    if (!confirm(question)) return;
+  }
+  let note = "";
+  if (!rot || !rot.onCourt.length) {
+    const lineup = randomLineup(sortedNumbers(game.players));
+    rot = game.rotation = newRotation(lineup, teamScore());
+    note = ` - no starting 5 chosen, picked at random: ${numbersText(lineup)}`;
+  }
+  startQuarter(rot, q, teamScore(), opp);
+  saveCurrent();
+  refreshTable();
+  $("quarter-dialog").close();
+  setStatus(`Q${q} started - clock at 10:00${note}`);
+}
+
+let starterPicks = [];
+
+function openStarters() {
+  if (!hasPlayers()) return;
+  if (game.rotation && hasStarted(game.rotation)) {
+    alert("The game clock has started - use SUB to change the players on the court.");
+    return;
+  }
+  cancelAction();
+  starterPicks = game.rotation ? [...game.rotation.onCourt] : [];
+  renderStarters();
+  $("starters-dialog").showModal();
+}
+
+function renderStarters() {
+  const size = lineupSize(Object.keys(game.players).length);
+  $("starters-hint").textContent =
+    `Choose ${size} players (${starterPicks.length} chosen). ` +
+    `Tap Done without choosing anyone to let the app pick ${size} at random.`;
+  const list = $("starters-list");
+  list.replaceChildren();
+  for (const number of sortedNumbers(game.players)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = playerLabel(number);
+    button.classList.toggle("chosen", starterPicks.includes(number));
+    button.addEventListener("click", () => {
+      const i = starterPicks.indexOf(number);
+      if (i >= 0) starterPicks.splice(i, 1);
+      else if (starterPicks.length < size) starterPicks.push(number);
+      renderStarters();
+    });
+    list.append(button);
+  }
+  $("starters-done").disabled = starterPicks.length !== 0 && starterPicks.length !== size;
+}
+
+function saveStarters() {
+  const random = starterPicks.length === 0;
+  const lineup = random ? randomLineup(sortedNumbers(game.players)) : [...starterPicks].sort();
+  if (game.rotation) game.rotation.onCourt = lineup;
+  else game.rotation = newRotation(lineup, teamScore());
+  saveCurrent();
+  refreshTable();
+  $("starters-dialog").close();
+  setStatus(`Starting 5${random ? " (picked at random)" : ""}: ${numbersText(lineup)}`);
+}
+
+let subOut = [];
+let subIn = [];
+
+function openSub() {
+  if (!hasPlayers()) return;
+  if (!game.rotation || game.rotation.quarter === null) {
+    alert("Choose the quarter first with the Quarter button.");
+    return;
+  }
+  cancelAction();
+  subOut = [];
+  subIn = [];
+  renderSubLists();
+  $("sub-pick").hidden = false;
+  $("sub-time").hidden = true;
+  $("sub-dialog").showModal();
+}
+
+function subChangesText() {
+  const lines = subIn.map((n, i) =>
+    i < subOut.length ? `${playerLabel(subOut[i])} out, ${playerLabel(n)} in` : `${playerLabel(n)} in`
+  );
+  for (const n of subOut.slice(subIn.length)) lines.push(`${playerLabel(n)} out - choose who comes in`);
+  return lines.join("\n");
+}
+
+function renderSubLists() {
+  const rot = game.rotation;
+  const fill = (listId, numbers, picks) => {
+    const list = $(listId);
+    list.replaceChildren();
+    for (const number of numbers) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = playerLabel(number);
+      const i = picks.indexOf(number);
+      button.classList.toggle("chosen", i >= 0);
+      if (i >= 0) button.dataset.order = i + 1;
+      button.addEventListener("click", () => {
+        if (i >= 0) picks.splice(i, 1);
+        else picks.push(number);
+        renderSubLists();
+      });
+      list.append(button);
+    }
+  };
+  fill("sub-court", rot.onCourt, subOut);
+  fill("sub-bench", sortedNumbers(game.players).filter((n) => !rot.onCourt.includes(n)), subIn);
+  const problem = substitutionProblem(rot, subOut, subIn);
+  const changes = subChangesText();
+  $("sub-summary").textContent = changes || "No changes chosen - Done only updates the time and score.";
+  if (problem && !subOut.slice(subIn.length).length) $("sub-summary").textContent += `\n${problem}`;
+  $("sub-done").disabled = !!problem;
+}
+
+function showSubTime() {
+  const rot = game.rotation;
+  $("sub-changes").textContent = subChangesText() || "No substitutions";
+  $("sub-clock-label").textContent = `Time left in Q${rot.quarter} (last entered ${formatClock(rot.clock)})`;
+  $("sub-min").value = "";
+  $("sub-sec").value = "";
+  $("sub-opp").value = String(rot.opp);
+  $("sub-error").textContent = "";
+  $("sub-pick").hidden = true;
+  $("sub-time").hidden = false;
+  $("sub-min").focus();
+}
+
+function saveSub() {
+  const rot = game.rotation;
+  const minutes = parseWhole($("sub-min").value, 10);
+  const seconds = $("sub-sec").value.trim() ? parseWhole($("sub-sec").value, 59) : 0;
+  if (minutes === null || seconds === null) {
+    $("sub-error").textContent = "Enter the time left, for example 6 : 30.";
+    return;
+  }
+  const clock = minutes * 60 + seconds;
+  if (clock > rot.clock) {
+    $("sub-error").textContent = `The time left can't be more than ${formatClock(rot.clock)}, the last time entered.`;
+    return;
+  }
+  const opp = readScore("sub-opp", "sub-error");
+  if (opp === null) return;
+  const changes = subChangesText().replace(/\n/g, ", ");
+  substitute(rot, subOut, subIn, teamScore(), opp, clock);
+  saveCurrent();
+  refreshTable();
+  $("sub-dialog").close();
+  const when = `Q${rot.quarter} ${formatClock(clock)}`;
+  setStatus(changes ? `SUB at ${when}: ${changes}` : `Time and score updated: ${when}, opponent ${opp}`);
+}
+
 // ---- Ending a game ----
 
 function uniqueStem(stem, games) {
@@ -372,18 +613,43 @@ function uniqueStem(stem, games) {
 }
 
 function endGame() {
+  const rot = game.rotation;
+  if (rot && rot.quarter !== null) {
+    cancelAction();
+    $("end-score").textContent = `Our score: ${teamScore()}\nThe time left in Q${rot.quarter} is counted as played.`;
+    $("end-opp").value = String(rot.opp);
+    $("end-error").textContent = "";
+    $("end-dialog").showModal();
+    return;
+  }
   if (!confirm("End the game and show the final table?")) return;
+  finishGame(null);
+}
+
+function confirmEnd() {
+  const opp = readScore("end-opp", "end-error");
+  if (opp === null) return;
+  $("end-dialog").close();
+  finishGame(finishRotation(game.rotation, teamScore(), opp));
+}
+
+function finishGame(playing) {
   cancelAction();
   const games = loadGames();
   // A continued game updates its original report instead of adding a second one.
   const resumedIndex = games.findIndex((g) => g.stem === game.resumedStem);
   const finished = {
     stem: resumedIndex >= 0 ? game.resumedStem : uniqueStem(gameFileStem(new Date()), games),
-    text: finalTableText(game.players, game.names),
+    text: finalTableText(game.players, game.names, undefined, playing),
     players: structuredClone(game.players),
     names: { ...game.names },
     shots: structuredClone(game.shots),
   };
+  if (playing) {
+    finished.playing = playing;
+    // Continue game picks up from here, before the quarter was played out.
+    finished.liveRotation = structuredClone(game.rotation);
+  }
   if (resumedIndex >= 0) games[resumedIndex] = finished;
   else games.unshift(finished);
   saveGames(games);
@@ -484,6 +750,7 @@ function onNewGameClosed() {
     for (const number of Object.keys(game.players)) game.players[number] = newStats();
     game.shots = [];
     delete game.endedStem;
+    delete game.rotation;
   } else {
     game = { players: {}, names: {}, shots: [] };
   }
@@ -658,6 +925,7 @@ function continueShown() {
     shots: structuredClone(report.shots),
     resumedStem: report.stem,
   };
+  if (report.liveRotation) game.rotation = structuredClone(report.liveRotation);
   saveCurrent();
   refreshTable();
   setStatus(`Continuing ${report.stem} - End game will update its report.`);
@@ -713,16 +981,21 @@ function mergeSelected() {
   const games = loadGames();
   // Past games are stored newest first, so player names come from the latest game.
   const chosen = games.filter((g) => stems.includes(g.stem));
-  const { players, names, shots } = mergeGames(chosen);
+  const { players, names, shots, playing, playingGames } = mergeGames(chosen);
   const oldestFirst = chosen.map((g) => g.stem).reverse();
+  let title = `Basketball Stats - Merged report\nGames: ${oldestFirst.join(", ")}`;
+  if (playing && playingGames < chosen.length) {
+    title += `\nMinutes and +/- from ${playingGames} of ${chosen.length} games`;
+  }
   const merged = {
     stem: uniqueStem(gameFileStem(new Date()).replace("game_", "merged_"), games),
-    text: finalTableText(players, names, `Basketball Stats - Merged report\nGames: ${oldestFirst.join(", ")}`),
+    text: finalTableText(players, names, title, playing),
     players,
     names,
     shots,
     mergedFrom: oldestFirst,
   };
+  if (playing) merged.playing = playing;
   games.unshift(merged);
   saveGames(games);
   $("games-dialog").close();
@@ -732,7 +1005,6 @@ function mergeSelected() {
 
 // ---- Startup ----
 
-buildTableHeader();
 buildActionButtons();
 refreshTable();
 setShotMapOpen(localStorage.getItem(SHOT_MAP_KEY) === "open");
@@ -763,6 +1035,22 @@ $("merge-games").addEventListener("click", mergeSelected);
 $("final-close").addEventListener("click", onFinalClose);
 $("new-game-dialog").addEventListener("close", onNewGameClosed);
 $("open-shot-map").addEventListener("click", toggleCourtPanel);
+$("quarter").addEventListener("click", openQuarter);
+$("quarter-cancel").addEventListener("click", () => $("quarter-dialog").close());
+$("starters").addEventListener("click", openStarters);
+$("starters-done").addEventListener("click", saveStarters);
+$("starters-cancel").addEventListener("click", () => $("starters-dialog").close());
+$("sub").addEventListener("click", openSub);
+$("sub-done").addEventListener("click", showSubTime);
+$("sub-back").addEventListener("click", () => {
+  $("sub-time").hidden = true;
+  $("sub-pick").hidden = false;
+});
+$("sub-save").addEventListener("click", saveSub);
+$("sub-cancel").addEventListener("click", () => $("sub-dialog").close());
+$("sub-cancel-time").addEventListener("click", () => $("sub-dialog").close());
+$("end-confirm").addEventListener("click", confirmEnd);
+$("end-cancel").addEventListener("click", () => $("end-dialog").close());
 $("court").addEventListener("click", onCourtTap);
 $("shot-made").addEventListener("click", () => chooseShotResult(true));
 $("shot-missed").addEventListener("click", () => chooseShotResult(false));

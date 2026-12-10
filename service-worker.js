@@ -1,7 +1,7 @@
 // Keeps a copy of the app on the device so it opens without internet.
 // Serves the saved copy immediately and refreshes it in the background,
 // so a new version appears the second time the app is opened online.
-const CACHE = "bbstats-v6";
+const CACHE = "bbstats-v8";
 const FILES = [
   "./",
   "index.html",
@@ -9,6 +9,7 @@ const FILES = [
   "app.js",
   "stats.js",
   "court.js",
+  "rotation.js",
   "export.js",
   "manifest.json",
   "icons/apple-touch-icon.png",

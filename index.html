@@ -22,6 +22,10 @@
       <button id="load-roster">Load roster…</button>
       <button id="remove" class="gap">Remove</button>
       <button id="open-shot-map" class="gap primary">Open shot map</button>
+      <button id="quarter" class="gap">Quarter</button>
+      <button id="starters">Starting 5</button>
+      <button id="sub">SUB</button>
+      <span id="game-clock" hidden></span>
       <span class="spacer"></span>
       <button id="past-games">Past games</button>
       <button id="end-game" class="danger">End game</button>
@@ -106,6 +110,70 @@
     <div class="right">
       <button type="button" id="shot-back" hidden>Back</button>
       <button type="button" id="shot-cancel">Cancel</button>
+    </div>
+  </dialog>
+
+  <dialog id="quarter-dialog">
+    <h2>Quarter</h2>
+    <p class="dialog-hint">Choosing a quarter sets the clock to 10:00. Minutes and +/- are counted from now on.</p>
+    <label><span id="quarter-opp-label">Opponent score now</span>
+      <input id="quarter-opp" inputmode="numeric" autocomplete="off" maxlength="3"></label>
+    <div id="quarter-buttons" class="quarter-buttons"></div>
+    <p id="quarter-error" class="error"></p>
+    <div class="right"><button type="button" id="quarter-cancel">Cancel</button></div>
+  </dialog>
+
+  <dialog id="starters-dialog">
+    <h2>Starting 5</h2>
+    <p id="starters-hint" class="dialog-hint"></p>
+    <div id="starters-list" class="lineup-list"></div>
+    <div class="right">
+      <button type="button" id="starters-done" class="primary">Done</button>
+      <button type="button" id="starters-cancel">Cancel</button>
+    </div>
+  </dialog>
+
+  <dialog id="sub-dialog">
+    <h2>Substitution</h2>
+    <div id="sub-pick">
+      <p class="dialog-hint">Tap the players going out and the players coming in. The first player out is replaced by the first player in, and so on.</p>
+      <div class="sub-columns">
+        <section><h3>On court</h3><div id="sub-court" class="lineup-list"></div></section>
+        <section><h3>Bench</h3><div id="sub-bench" class="lineup-list"></div></section>
+      </div>
+      <p id="sub-summary"></p>
+      <div class="right">
+        <button type="button" id="sub-done" class="primary">Done</button>
+        <button type="button" id="sub-cancel">Cancel</button>
+      </div>
+    </div>
+    <div id="sub-time" hidden>
+      <p id="sub-changes"></p>
+      <label><span id="sub-clock-label"></span>
+        <span class="clock-inputs">
+          <input id="sub-min" inputmode="numeric" autocomplete="off" maxlength="2" placeholder="min" aria-label="Minutes">
+          <b>:</b>
+          <input id="sub-sec" inputmode="numeric" autocomplete="off" maxlength="2" placeholder="sec" aria-label="Seconds">
+        </span>
+      </label>
+      <label>Opponent score <input id="sub-opp" inputmode="numeric" autocomplete="off" maxlength="3"></label>
+      <p id="sub-error" class="error"></p>
+      <div class="right">
+        <button type="button" id="sub-save" class="primary">Save</button>
+        <button type="button" id="sub-back">Back</button>
+        <button type="button" id="sub-cancel-time">Cancel</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="end-dialog">
+    <h2>End game</h2>
+    <p id="end-score"></p>
+    <label>Opponent final score <input id="end-opp" inputmode="numeric" autocomplete="off" maxlength="3"></label>
+    <p id="end-error" class="error"></p>
+    <div class="right">
+      <button type="button" id="end-confirm" class="danger">Finish game</button>
+      <button type="button" id="end-cancel">Cancel</button>
     </div>
   </dialog>
 
