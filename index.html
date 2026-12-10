@@ -64,6 +64,8 @@
       <span class="spacer"></span>
       <button id="final-share">Share / Save…</button>
       <button id="final-copy">Copy table</button>
+      <button id="final-past-games">Past games</button>
+      <button id="final-continue">Continue game</button>
       <button id="final-delete" class="danger" hidden>Delete</button>
       <button id="final-close">New game</button>
     </div>
@@ -120,8 +122,12 @@
     <form method="dialog">
       <h2>Past games</h2>
       <p id="games-empty">No finished games yet.</p>
+      <p id="games-hint">Tap a game to open it. Tick two or more games to merge them into one report.</p>
       <div id="games-list" class="column"></div>
-      <div class="right"><button value="cancel">Close</button></div>
+      <div class="right">
+        <button type="button" id="merge-games" class="primary" disabled>Merge selected</button>
+        <button value="cancel">Close</button>
+      </div>
     </form>
   </dialog>
 </body>

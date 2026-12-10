@@ -2,6 +2,7 @@ import {
   ACTION_ROWS,
   finalTableText,
   gameFileStem,
+  mergeGames,
   newStats,
   normalizeNumber,
   parseRoster,
@@ -371,27 +372,35 @@ function endGame() {
   if (!confirm("End the game and show the final table?")) return;
   cancelAction();
   const games = loadGames();
+  // A continued game updates its original report instead of adding a second one.
+  const resumedIndex = games.findIndex((g) => g.stem === game.resumedStem);
   const finished = {
-    stem: uniqueStem(gameFileStem(new Date()), games),
+    stem: resumedIndex >= 0 ? game.resumedStem : uniqueStem(gameFileStem(new Date()), games),
     text: finalTableText(game.players, game.names),
     players: structuredClone(game.players),
     names: { ...game.names },
     shots: structuredClone(game.shots),
   };
-  games.unshift(finished);
+  if (resumedIndex >= 0) games[resumedIndex] = finished;
+  else games.unshift(finished);
   saveGames(games);
+  delete game.resumedStem;
   game.endedStem = finished.stem;
   saveCurrent();
-  showFinal(finished, false);
+  showFinal(finished, false, resumedIndex >= 0);
 }
 
-function showFinal(finished, fromHistory) {
+function showFinal(finished, fromHistory, updated = false) {
   shownGame = finished;
   $("final-text").textContent = finished.text;
-  $("final-note").textContent = fromHistory
-    ? `${finished.stem} - saved in Past games`
-    : `Saved in Past games as ${finished.stem}. Use Share / Save to keep a copy in Files, Mail or WhatsApp.`;
+  let note;
+  if (fromHistory) note = `${finished.stem} - saved in Past games`;
+  else if (updated) note = `Report ${finished.stem} updated in Past games.`;
+  else note = `Saved in Past games as ${finished.stem}.`;
+  if (!fromHistory) note += " Use Share / Save to keep a copy in Files, Mail or WhatsApp.";
+  $("final-note").textContent = note;
   $("final-delete").hidden = !fromHistory;
+  $("final-continue").hidden = !finished.players;
   $("final-close").textContent = fromHistory ? "Back" : "New game";
   $("final-close").dataset.mode = fromHistory ? "back" : "new";
   setupShotMapControls(finished);
@@ -513,23 +522,98 @@ function deleteShown() {
   showGameScreen();
 }
 
+// ---- Continuing an ended game ----
+
+function hasRecordedStats(g) {
+  return g.shots.length > 0 || Object.values(g.players).some((s) => Object.values(s).some((v) => v > 0));
+}
+
+function continueShown() {
+  const report = shownGame;
+  const sameGame = game.endedStem === report.stem;
+  if (!sameGame && !game.endedStem && hasRecordedStats(game)) {
+    const ok = confirm(
+      `Continue ${report.stem}?\n\nThe game you are recording now has not been ended and will be replaced. ` +
+        "End it first if you want to keep it."
+    );
+    if (!ok) return;
+  }
+  game = {
+    players: structuredClone(report.players),
+    names: { ...report.names },
+    shots: structuredClone(report.shots),
+    resumedStem: report.stem,
+  };
+  saveCurrent();
+  refreshTable();
+  setStatus(`Continuing ${report.stem} - End game will update its report.`);
+  showGameScreen();
+}
+
+// ---- Past games and merging ----
+
 function openPastGames() {
   cancelAction();
   const games = loadGames();
   const list = $("games-list");
   list.replaceChildren();
   $("games-empty").hidden = games.length > 0;
+  $("games-hint").hidden = games.length === 0;
   for (const g of games) {
+    const row = document.createElement("div");
+    row.className = "game-row";
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = g.stem;
+    // Games saved before shot maps have no per-player data to add up.
+    box.disabled = !g.players;
+    box.addEventListener("change", updateMergeButton);
+    label.append(box);
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = g.stem;
+    button.textContent = g.mergedFrom ? `${g.stem} (merged)` : g.stem;
     button.addEventListener("click", () => {
       $("games-dialog").close();
       showFinal(g, true);
     });
-    list.append(button);
+    row.append(label, button);
+    list.append(row);
   }
+  updateMergeButton();
   $("games-dialog").showModal();
+}
+
+function selectedGameStems() {
+  return [...$("games-list").querySelectorAll("input:checked")].map((box) => box.value);
+}
+
+function updateMergeButton() {
+  const count = selectedGameStems().length;
+  $("merge-games").disabled = count < 2;
+  $("merge-games").textContent = count >= 2 ? `Merge ${count} games` : "Merge selected";
+}
+
+function mergeSelected() {
+  const stems = selectedGameStems();
+  const games = loadGames();
+  // Past games are stored newest first, so player names come from the latest game.
+  const chosen = games.filter((g) => stems.includes(g.stem));
+  const { players, names, shots } = mergeGames(chosen);
+  const oldestFirst = chosen.map((g) => g.stem).reverse();
+  const merged = {
+    stem: uniqueStem(gameFileStem(new Date()).replace("game_", "merged_"), games),
+    text: finalTableText(players, names, `Basketball Stats - Merged report\nGames: ${oldestFirst.join(", ")}`),
+    players,
+    names,
+    shots,
+    mergedFrom: oldestFirst,
+  };
+  games.unshift(merged);
+  saveGames(games);
+  $("games-dialog").close();
+  showFinal(merged, true);
+  $("final-note").textContent = `Merged ${oldestFirst.length} games into ${merged.stem} - saved in Past games.`;
 }
 
 // ---- Startup ----
@@ -550,9 +634,12 @@ $("remove").addEventListener("click", toggleRemove);
 $("picker-cancel").addEventListener("click", cancelAction);
 $("end-game").addEventListener("click", endGame);
 $("past-games").addEventListener("click", openPastGames);
+$("final-past-games").addEventListener("click", openPastGames);
 $("final-share").addEventListener("click", shareShown);
 $("final-copy").addEventListener("click", copyShown);
 $("final-delete").addEventListener("click", deleteShown);
+$("final-continue").addEventListener("click", continueShown);
+$("merge-games").addEventListener("click", mergeSelected);
 $("final-close").addEventListener("click", onFinalClose);
 $("new-game-dialog").addEventListener("close", onNewGameClosed);
 $("open-shot-map").addEventListener("click", toggleCourtPanel);

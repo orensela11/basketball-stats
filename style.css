@@ -514,3 +514,38 @@ dialog input {
 #games-list button {
   text-align: left;
 }
+
+.game-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.game-row label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 52px;
+  min-height: 52px;
+  margin: 0;
+}
+
+.game-row input {
+  width: 26px;
+  height: 26px;
+  margin: 0;
+}
+
+.game-row button {
+  flex: 1;
+}
+
+#games-hint {
+  margin-top: 0;
+  color: #555c6b;
+  font-size: 15px;
+}
+
+button:disabled {
+  opacity: 0.45;
+}

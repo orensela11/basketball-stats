@@ -122,8 +122,25 @@ export function renderTable(players, names = null, withPercentages = false) {
   return lines.join("\n");
 }
 
-export function finalTableText(players, names) {
-  return "Basketball Stats - Final\n\n" + renderTable(players, names, true);
+export function finalTableText(players, names, title = "Basketball Stats - Final") {
+  return `${title}\n\n` + renderTable(players, names, true);
+}
+
+// Adds up finished games player by player (matched by number). A player's name comes
+// from the first game in `games` that has one.
+export function mergeGames(games) {
+  const players = {};
+  const names = {};
+  const shots = [];
+  for (const g of games) {
+    for (const [number, stats] of Object.entries(g.players)) {
+      players[number] ??= newStats();
+      for (const c of COUNTERS) players[number][c] += stats[c] ?? 0;
+      if (g.names[number] && !names[number]) names[number] = g.names[number];
+    }
+    shots.push(...g.shots);
+  }
+  return { players, names, shots };
 }
 
 export function normalizeNumber(text) {
