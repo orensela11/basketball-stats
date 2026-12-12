@@ -158,8 +158,15 @@ function refreshGameName() {
     t.my || t.opp ? `${t.my || "My team"} vs ${t.opp || "?"} · ${t.home === false ? "Away" : "Home"}` : "Set teams…";
 }
 
+function refreshStartersReminder() {
+  const missing = Object.keys(game.players).length > 0 && !game.rotation?.onCourt.length;
+  $("starters-warning").hidden = !missing;
+  $("starters").classList.toggle("remind", missing);
+}
+
 function refreshClock() {
   refreshGameName();
+  refreshStartersReminder();
   const rot = game.rotation;
   $("game-clock").hidden = !rot;
   if (!rot) return;

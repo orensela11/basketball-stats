@@ -570,6 +570,30 @@ button:disabled {
   margin-bottom: 14px;
 }
 
+.warning {
+  margin: 0;
+  color: var(--red);
+  font-weight: 700;
+}
+
+/* One second red, one second normal, until the starting five is set. */
+button.remind {
+  animation: remind 2s step-end infinite;
+}
+
+@keyframes remind {
+  0% {
+    background: var(--red);
+    border-color: var(--red);
+    color: #fff;
+  }
+  50% {
+    background: #fff;
+    border-color: var(--line);
+    color: inherit;
+  }
+}
+
 #game-clock {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
