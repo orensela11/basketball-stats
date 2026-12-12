@@ -143,9 +143,6 @@ export function renderTable(players, names = null, withPercentages = false, play
 }
 
 export function finalTableText(players, names, title = "Basketball Stats - Final", playing = null) {
-  if (playing?.opponent !== undefined) {
-    title += `\nScore: ${points(teamTotals(players))} - ${playing.opponent} (opponent)`;
-  }
   return `${title}\n\n` + renderTable(players, names, true, playing);
 }
 
@@ -210,12 +207,17 @@ function parseCsvLine(line) {
   return fields;
 }
 
-// Same rules as parse_roster in basketball_stats_gui.py. Returns {players: [[number, name]], problems}.
+const COLUMN_HEADER = /^(no\.?|nr\.?|num\.?|number|player|players|jersey|מס'?|מספר)$/i;
+
+// Same rules as parse_roster in basketball_stats_gui.py, except that a first line that is
+// not a player and not a column header ("number,name") is the team name.
+// Returns {players: [[number, name]], problems, team}.
 export function parseRoster(text) {
   const players = [];
   const problems = [];
   const seen = new Set();
   let first = true;
+  let team = "";
   text.replace(/^\uFEFF/, "").split(/\r\n|\r|\n/).forEach((raw, index) => {
     const lineNo = index + 1;
     const fields = parseCsvLine(raw);
@@ -223,6 +225,7 @@ export function parseRoster(text) {
     const number = normalizeNumber(fields[0]);
     if (number === null) {
       if (!first) problems.push(`line ${lineNo}: '${fields[0].trim()}' is not a number 00-99`);
+      else if (!COLUMN_HEADER.test(fields[0].trim())) team = fields.map((f) => f.trim()).filter(Boolean).join(", ");
       first = false;
       return;
     }
@@ -235,10 +238,29 @@ export function parseRoster(text) {
     seen.add(number);
     players.push([number, name]);
   });
-  return { players, problems };
+  return { players, problems, team };
 }
 
-export function gameFileStem(date) {
+// Keeps letters in any language (Hebrew names stay readable) but drops characters
+// that are not allowed in file names.
+export function safeFileName(text) {
+  return text.trim().replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, "_");
+}
+
+// "<my team>_vs_<opponent>_<date>" when the teams are named, else "game_<date>_<time>".
+export function gameFileStem(date, teams = null) {
   const p = (n) => String(n).padStart(2, "0");
-  return `game_${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}_${p(date.getHours())}${p(date.getMinutes())}`;
+  const day = `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
+  const my = safeFileName(teams?.my ?? "");
+  const opp = safeFileName(teams?.opp ?? "");
+  if (!my && !opp) return `game_${day}_${p(date.getHours())}${p(date.getMinutes())}`;
+  return opp ? `${my || "my_team"}_vs_${opp}_${day}` : `${my}_${day}`;
+}
+
+// Home team first: "Lions 78 - 65 Tigers".
+export function scoreLine(teams, myScore, oppScore) {
+  const my = [teams.my || "My team", myScore];
+  const opp = [teams.opp || "Opponent", oppScore];
+  const [home, away] = teams.home === false ? [opp, my] : [my, opp];
+  return `${home[0]} ${home[1]} - ${away[1]} ${away[0]}`;
 }

@@ -18,6 +18,7 @@
 <body>
   <main id="game-screen">
     <div class="toolbar">
+      <button id="game-name" class="game-name"></button>
       <button id="add-player">Add player</button>
       <button id="load-roster">Load roster…</button>
       <button id="remove" class="gap">Remove</button>
@@ -169,7 +170,8 @@
   <dialog id="end-dialog">
     <h2>End game</h2>
     <p id="end-score"></p>
-    <label>Opponent final score <input id="end-opp" inputmode="numeric" autocomplete="off" maxlength="3"></label>
+    <label><span id="end-opp-label">Opponent final score</span>
+      <input id="end-opp" inputmode="numeric" autocomplete="off" maxlength="3"></label>
     <p id="end-error" class="error"></p>
     <div class="right">
       <button type="button" id="end-confirm" class="danger">Finish game</button>
@@ -191,11 +193,21 @@
 
   <dialog id="new-game-dialog">
     <form method="dialog">
-      <h2>New game</h2>
-      <p>Start the next game with the same players?</p>
-      <div class="column">
+      <h2 id="ng-title">New game</h2>
+      <label>My team <input id="ng-my" autocomplete="off"></label>
+      <label>Opponent <input id="ng-opp" autocomplete="off"></label>
+      <div class="home-away">
+        <button type="button" id="ng-home">Home game</button>
+        <button type="button" id="ng-away">Away game</button>
+      </div>
+      <p id="ng-keep-prompt">Start the game with the same players?</p>
+      <div id="ng-new-buttons" class="column">
         <button value="keep" class="primary">Same players (stats reset to zero)</button>
         <button value="empty">No players</button>
+        <button value="cancel">Cancel</button>
+      </div>
+      <div id="ng-edit-buttons" class="right reverse">
+        <button value="save" class="primary">Save</button>
         <button value="cancel">Cancel</button>
       </div>
     </form>

@@ -1,6 +1,6 @@
 // Builds the files offered by Share / Save: JPG images of the stat sheet and shot maps,
 // the text table, and a report file another copy of the app can import.
-import { playingFor, sortedNumbers, tableColumns, tableRow, teamTotals } from "./stats.js";
+import { playingFor, safeFileName, sortedNumbers, tableColumns, tableRow, teamTotals } from "./stats.js";
 import { FT_SPOT, SHOT_RADIUS, VIEW_BOX, courtPaths, spreadShots } from "./court.js";
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif";
@@ -23,11 +23,7 @@ const SHOT_STYLE = {
   false: { fill: "rgba(214, 48, 49, 0.85)", stroke: "#9c2122" },
 };
 
-// Keeps letters in any language (Hebrew names stay readable) but drops characters
-// that are not allowed in file names.
-export function safeFileName(text) {
-  return text.trim().replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, "_");
-}
+export { safeFileName };
 
 function playerFilePart(number, names) {
   return names[number] ? safeFileName(`${number}_${names[number]}`) : number;
@@ -68,11 +64,11 @@ export function reportFiles(report) {
 // ---- Report file for another copy of the app ----
 
 export function serializeReport(report) {
-  const { stem, text, players, names, shots, mergedFrom, playing, liveRotation } = report;
+  const { stem, text, players, names, shots, mergedFrom, playing, liveRotation, teams } = report;
   return JSON.stringify({
     app: REPORT_APP,
     version: REPORT_VERSION,
-    report: { stem, text, players, names, shots, mergedFrom, playing, liveRotation },
+    report: { stem, text, players, names, shots, mergedFrom, playing, liveRotation, teams },
   });
 }
 
@@ -97,6 +93,7 @@ export function parseReport(content) {
     if (r.liveRotation?.onCourt) report.liveRotation = r.liveRotation;
   }
   if (Array.isArray(r.mergedFrom)) report.mergedFrom = r.mergedFrom;
+  if (r.teams && typeof r.teams.my === "string" && typeof r.teams.opp === "string") report.teams = r.teams;
   return report;
 }
 

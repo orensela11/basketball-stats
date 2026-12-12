@@ -554,6 +554,22 @@ button:disabled {
   width: min(620px, 94vw);
 }
 
+.game-name {
+  font-weight: 700;
+  color: var(--navy);
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-away {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
 #game-clock {
   font-weight: 700;
   font-variant-numeric: tabular-nums;

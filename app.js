@@ -8,6 +8,7 @@ import {
   parseRoster,
   playingFor,
   points,
+  scoreLine,
   sortedNumbers,
   tableColumns,
   tableRow,
@@ -42,6 +43,7 @@ import { parseReport, reportFiles } from "./export.js";
 const CURRENT_KEY = "bbstats.current";
 const GAMES_KEY = "bbstats.games";
 const SHOT_MAP_KEY = "bbstats.shotMap";
+const MY_TEAM_KEY = "bbstats.myTeam"; // my team's name from the last game or roster
 let columns = []; // live table columns; MIN and +/- appear once minutes are tracked
 
 const $ = (id) => document.getElementById(id);
@@ -146,7 +148,18 @@ function refreshTable() {
   refreshClock();
 }
 
+function teams() {
+  return game.teams ?? { my: "", opp: "", home: true };
+}
+
+function refreshGameName() {
+  const t = teams();
+  $("game-name").textContent =
+    t.my || t.opp ? `${t.my || "My team"} vs ${t.opp || "?"} · ${t.home === false ? "Away" : "Home"}` : "Set teams…";
+}
+
 function refreshClock() {
+  refreshGameName();
   const rot = game.rotation;
   $("game-clock").hidden = !rot;
   if (!rot) return;
@@ -385,7 +398,11 @@ async function onRosterChosen() {
     alert("The file is not UTF-8 text. Save it as 'CSV UTF-8' and try again.");
     return;
   }
-  const { players, problems } = parseRoster(text);
+  const { players, problems, team } = parseRoster(text);
+  if (team) {
+    game.teams = { ...teams(), my: team };
+    localStorage.setItem(MY_TEAM_KEY, team);
+  }
   let added = 0;
   let updated = 0;
   for (const [number, name] of players) {
@@ -403,6 +420,7 @@ async function onRosterChosen() {
 
   let summary = `Loaded ${added} new player(s)`;
   if (updated) summary += `, ${updated} already in the table (stats kept, names updated)`;
+  if (team) summary += ` - team: ${team}`;
   setStatus(summary);
   if (problems.length) alert(`${summary}.\n\nSkipped lines:\n${problems.join("\n")}`);
   else if (!players.length) alert("No players found in the file.");
@@ -613,37 +631,39 @@ function uniqueStem(stem, games) {
 }
 
 function endGame() {
+  cancelAction();
   const rot = game.rotation;
-  if (rot && rot.quarter !== null) {
-    cancelAction();
-    $("end-score").textContent = `Our score: ${teamScore()}\nThe time left in Q${rot.quarter} is counted as played.`;
-    $("end-opp").value = String(rot.opp);
-    $("end-error").textContent = "";
-    $("end-dialog").showModal();
-    return;
-  }
-  if (!confirm("End the game and show the final table?")) return;
-  finishGame(null);
+  const t = teams();
+  let text = `${t.my || "My team"}: ${teamScore()}`;
+  if (rot && rot.quarter !== null) text += `\nThe time left in Q${rot.quarter} is counted as played.`;
+  $("end-score").textContent = text;
+  $("end-opp-label").textContent = `${t.opp || "Opponent"} final score`;
+  $("end-opp").value = String(game.finalOpp ?? rot?.opp ?? "");
+  $("end-error").textContent = "";
+  $("end-dialog").showModal();
 }
 
 function confirmEnd() {
   const opp = readScore("end-opp", "end-error");
   if (opp === null) return;
   $("end-dialog").close();
-  finishGame(finishRotation(game.rotation, teamScore(), opp));
+  finishGame(opp);
 }
 
-function finishGame(playing) {
-  cancelAction();
+function finishGame(opp) {
+  const score = teamScore();
+  const playing = game.rotation ? finishRotation(game.rotation, score, opp) : null;
+  const t = teams();
   const games = loadGames();
   // A continued game updates its original report instead of adding a second one.
   const resumedIndex = games.findIndex((g) => g.stem === game.resumedStem);
   const finished = {
-    stem: resumedIndex >= 0 ? game.resumedStem : uniqueStem(gameFileStem(new Date()), games),
-    text: finalTableText(game.players, game.names, undefined, playing),
+    stem: resumedIndex >= 0 ? game.resumedStem : uniqueStem(gameFileStem(new Date(), t), games),
+    text: finalTableText(game.players, game.names, `Basketball Stats - Final\n${scoreLine(t, score, opp)}`, playing),
     players: structuredClone(game.players),
     names: { ...game.names },
     shots: structuredClone(game.shots),
+    teams: { ...t, myScore: score, oppScore: opp },
   };
   if (playing) {
     finished.playing = playing;
@@ -739,23 +759,57 @@ function onFinalClose() {
     showGameScreen();
     return;
   }
+  openGameDialog(false);
+}
+
+let dialogHome = true;
+
+function setDialogHome(home) {
+  dialogHome = home;
+  $("ng-home").classList.toggle("primary", home);
+  $("ng-away").classList.toggle("primary", !home);
+}
+
+// New game: my team from the roster or the last game, opponent blank, home game.
+// Editing: the names of the game being recorded.
+function openGameDialog(editing) {
+  cancelAction();
+  const t = editing ? teams() : { my: localStorage.getItem(MY_TEAM_KEY) || teams().my, opp: "", home: true };
+  $("ng-title").textContent = editing ? "Teams" : "New game";
+  $("ng-my").value = t.my;
+  $("ng-opp").value = t.opp;
+  setDialogHome(t.home !== false);
+  $("ng-keep-prompt").hidden = editing;
+  $("ng-new-buttons").hidden = editing;
+  $("ng-edit-buttons").hidden = !editing;
+  // A disabled hidden button can't be triggered by Enter in a text box.
+  for (const b of $("ng-new-buttons").querySelectorAll("button")) b.disabled = editing;
+  for (const b of $("ng-edit-buttons").querySelectorAll("button")) b.disabled = !editing;
   $("new-game-dialog").returnValue = "";
   $("new-game-dialog").showModal();
 }
 
 function onNewGameClosed() {
   const choice = $("new-game-dialog").returnValue;
-  if (choice !== "keep" && choice !== "empty") return;
+  if (!["keep", "empty", "save"].includes(choice)) return;
+  const chosenTeams = { my: $("ng-my").value.trim(), opp: $("ng-opp").value.trim(), home: dialogHome };
+  if (chosenTeams.my) localStorage.setItem(MY_TEAM_KEY, chosenTeams.my);
   if (choice === "keep") {
     for (const number of Object.keys(game.players)) game.players[number] = newStats();
     game.shots = [];
     delete game.endedStem;
     delete game.rotation;
-  } else {
+    delete game.finalOpp;
+  } else if (choice === "empty") {
     game = { players: {}, names: {}, shots: [] };
   }
+  game.teams = chosenTeams;
   saveCurrent();
   refreshTable();
+  if (choice === "save") {
+    setStatus(`Teams: ${$("game-name").textContent}`);
+    return;
+  }
   setStatus(choice === "keep" ? "New game - same players, stats reset" : "New game - add players or load a roster");
   showGameScreen();
 }
@@ -926,6 +980,11 @@ function continueShown() {
     resumedStem: report.stem,
   };
   if (report.liveRotation) game.rotation = structuredClone(report.liveRotation);
+  if (report.teams) {
+    const { my, opp, home, oppScore } = report.teams;
+    game.teams = { my, opp, home };
+    game.finalOpp = oppScore;
+  }
   saveCurrent();
   refreshTable();
   setStatus(`Continuing ${report.stem} - End game will update its report.`);
@@ -1035,6 +1094,9 @@ $("merge-games").addEventListener("click", mergeSelected);
 $("final-close").addEventListener("click", onFinalClose);
 $("new-game-dialog").addEventListener("close", onNewGameClosed);
 $("open-shot-map").addEventListener("click", toggleCourtPanel);
+$("game-name").addEventListener("click", () => openGameDialog(true));
+$("ng-home").addEventListener("click", () => setDialogHome(true));
+$("ng-away").addEventListener("click", () => setDialogHome(false));
 $("quarter").addEventListener("click", openQuarter);
 $("quarter-cancel").addEventListener("click", () => $("quarter-dialog").close());
 $("starters").addEventListener("click", openStarters);
