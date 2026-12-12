@@ -1,7 +1,7 @@
 // Keeps a copy of the app on the device so it opens without internet.
 // Serves the saved copy immediately and refreshes it in the background,
 // so a new version appears the second time the app is opened online.
-const CACHE = "bbstats-v10";
+const CACHE = "bbstats-v11";
 const FILES = [
   "./",
   "index.html",

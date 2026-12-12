@@ -22,6 +22,7 @@ import {
   liveTotals,
   newRotation,
   parseWhole,
+  quarterPlaysOut,
   randomLineup,
   startQuarter,
   substitute,
@@ -469,10 +470,12 @@ function chooseQuarter(q) {
   if (opp === null) return;
   let rot = game.rotation;
   if (rot && rot.quarter !== null && q <= rot.quarter) {
-    const question =
-      q === rot.quarter
-        ? `Restart Q${q} with the clock at 10:00?`
-        : `Go back to Q${q}? The time left in Q${rot.quarter} is counted as played.`;
+    let question = `Restart Q${q} with the clock at 10:00?`;
+    if (q < rot.quarter) {
+      question = quarterPlaysOut(rot, q)
+        ? `Go back to Q${q}? The time left in Q${rot.quarter} is counted as played.`
+        : `Start at Q${q} instead of Q${rot.quarter}?`;
+    }
     if (!confirm(question)) return;
   }
   let note = "";
@@ -530,10 +533,13 @@ function saveStarters() {
   const lineup = random ? randomLineup(sortedNumbers(game.players)) : [...starterPicks].sort();
   if (game.rotation) game.rotation.onCourt = lineup;
   else game.rotation = newRotation(lineup, teamScore());
+  // Unless the user picks another quarter, the game starts with Q1.
+  const startsQ1 = game.rotation.quarter === null;
+  if (startsQ1) startQuarter(game.rotation, 1, teamScore(), 0);
   saveCurrent();
   refreshTable();
   $("starters-dialog").close();
-  setStatus(`Starting 5${random ? " (picked at random)" : ""}: ${numbersText(lineup)}`);
+  setStatus(`Starting 5${random ? " (picked at random)" : ""}: ${numbersText(lineup)}${startsQ1 ? " - Q1 started, clock at 10:00" : ""}`);
 }
 
 let subOut = [];
@@ -541,7 +547,11 @@ let subIn = [];
 
 function openSub() {
   if (!hasPlayers()) return;
-  if (!game.rotation || game.rotation.quarter === null) {
+  if (!game.rotation) {
+    alert("Set the starting 5 first with the Starting 5 button.");
+    return;
+  }
+  if (game.rotation.quarter === null) {
     alert("Choose the quarter first with the Quarter button.");
     return;
   }

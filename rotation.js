@@ -49,14 +49,22 @@ function settle(rot, teamScore, opp, clock) {
   rot.opp = opp;
 }
 
-// A different quarter plays the running one out to 0:00 first. Choosing the running
-// quarter again only puts the clock back to 10:00.
+// Whether moving to `quarter` counts the rest of the running quarter as played.
+// A quarter whose clock was never entered only counts when moving to the next one:
+// choosing another quarter right after the starting 5 means the game is picked up there.
+export function quarterPlaysOut(rot, quarter) {
+  if (rot.quarter === null || quarter === rot.quarter) return false;
+  return rot.clock < QUARTER_SECONDS || quarter === rot.quarter + 1;
+}
+
+// Choosing the running quarter again only puts the clock back to 10:00.
 export function startQuarter(rot, quarter, teamScore, opp) {
-  if (rot.quarter === null) {
+  const leaving = rot.quarter !== null && quarter !== rot.quarter;
+  if (rot.quarter === null || (leaving && !quarterPlaysOut(rot, quarter))) {
     rot.team = teamScore;
     rot.opp = opp;
   } else {
-    settle(rot, teamScore, opp, quarter === rot.quarter ? rot.clock : 0);
+    settle(rot, teamScore, opp, leaving ? 0 : rot.clock);
   }
   rot.quarter = quarter;
   rot.clock = QUARTER_SECONDS;
