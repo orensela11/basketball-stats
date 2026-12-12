@@ -39,6 +39,14 @@ export function reportFiles(report) {
   const files = [];
   if (report.players) {
     files.push({ name: `final_stat_sheet_${stem}.jpg`, group: "images", build: () => statSheetJpeg(report) });
+    if (hasScoreChart(report)) {
+      files.push({
+        name: `final_stat_sheet_with_score_chart_${stem}.jpg`,
+        group: "images",
+        build: () => statSheetWithChartJpeg(report),
+      });
+      files.push({ name: `score_chart_${stem}.jpg`, group: "images", build: () => scoreChartJpeg(report) });
+    }
     files.push({ name: `team_shot_map_${stem}.jpg`, group: "images", build: () => shotMapJpeg(report, "TEAM") });
     for (const number of sortedNumbers(report.players)) {
       files.push({
@@ -141,6 +149,28 @@ function drawHeader(ctx, lines, subtitle, x, y) {
 }
 
 export async function statSheetJpeg(report) {
+  const { canvas } = statSheetCanvas(report);
+  return canvasToJpeg(canvas, `final_stat_sheet_${report.stem}.jpg`);
+}
+
+export async function statSheetWithChartJpeg(report) {
+  const { canvas, ctx, sheetHeight } = statSheetCanvas(report, CHART_HEIGHT + 20);
+  drawScoreChart(ctx, report, 40, sheetHeight + 10, canvas.width - 80);
+  return canvasToJpeg(canvas, `final_stat_sheet_with_score_chart_${report.stem}.jpg`);
+}
+
+export async function scoreChartJpeg(report) {
+  const margin = 40;
+  const title = titleLines(report);
+  const headerHeight = 54 + 36 * title.length + 24;
+  const { canvas, ctx } = newCanvas(1600 + 2 * margin, margin + headerHeight + CHART_HEIGHT + margin);
+  drawHeader(ctx, title, report.stem, margin, margin);
+  drawScoreChart(ctx, report, margin, margin + headerHeight, 1600);
+  return canvasToJpeg(canvas, `score_chart_${report.stem}.jpg`);
+}
+
+// The table image; `extraHeight` leaves room below it for the score chart.
+function statSheetCanvas(report, extraHeight = 0) {
   const { players, names, stem, playing } = report;
   const columns = tableColumns(true, true, !!playing);
   const time = (label) => (playing ? playingFor(playing, label) : null);
@@ -159,8 +189,8 @@ export async function statSheetJpeg(report) {
   const tableWidth = widths.reduce((a, b) => a + b, 0);
   const title = titleLines(report);
   const headerHeight = 54 + 36 * title.length + 24;
-  const height = margin + headerHeight + rowHeight * (rows.length + 2) + margin;
-  const { canvas, ctx } = newCanvas(tableWidth + 2 * margin, height);
+  const sheetHeight = margin + headerHeight + rowHeight * (rows.length + 2) + margin;
+  const { canvas, ctx } = newCanvas(tableWidth + 2 * margin, sheetHeight + extraHeight);
 
   drawHeader(ctx, title, stem, margin, margin);
   let y = margin + headerHeight;
@@ -188,7 +218,203 @@ export async function statSheetJpeg(report) {
   ctx.fillStyle = NAVY;
   ctx.fillRect(margin, y, tableWidth, 2);
   drawRow(team, { bg: "#eef0f5", weight: 700 });
-  return canvasToJpeg(canvas, `final_stat_sheet_${stem}.jpg`);
+  return { canvas, ctx, sheetHeight };
+}
+
+// ---- Score over time ----
+
+const ORANGE = "#e8742c";
+const CHART_LINE = "#d5d8e0";
+const CHART_TITLE = 90;
+const SCORE_PANEL = 430;
+const PANEL_GAP = 30;
+const LEAD_PANEL = 170;
+const TIME_AXIS = 70;
+const CHART_HEIGHT = CHART_TITLE + SCORE_PANEL + PANEL_GAP + LEAD_PANEL + TIME_AXIS;
+
+// Needs the score from at least two moments of the game (start and end).
+export function hasScoreChart(report) {
+  return (report.playing?.timeline?.length ?? 0) >= 2;
+}
+
+function niceStep(range, steps) {
+  return [5, 10, 20, 25, 50].find((s) => range / s <= steps) ?? 100;
+}
+
+// Two panels sharing one time axis: both teams' scores, and our lead (green) or deficit (red).
+function drawScoreChart(ctx, report, x0, top, width) {
+  const points = report.playing.timeline.map((p) => ({ ...p, min: p.t / 60 }));
+  const myName = report.teams?.my || "My team";
+  const oppName = report.teams?.opp || "Opponent";
+  const firstQuarter = Math.floor(points[0].min / 10);
+  const lastQuarter = Math.max(firstQuarter + 1, Math.ceil(points.at(-1).min / 10));
+  const [tMin, tMax] = [firstQuarter * 10, lastQuarter * 10];
+  const left = x0 + 70;
+  const right = x0 + width - 20;
+  const x = (min) => left + ((min - tMin) / (tMax - tMin)) * (right - left);
+
+  ctx.save();
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = NAVY;
+  ctx.font = `700 32px ${FONT}`;
+  ctx.fillText("Score during the game", x0, top);
+  ctx.font = `400 22px ${FONT}`;
+  ctx.fillStyle = GREY;
+  ctx.fillText("Dots: score entered at each SUB and quarter end. Lines join them.", x0, top + 44);
+  const home = report.teams?.home !== false;
+  let lx = right;
+  ctx.font = `600 22px ${FONT}`;
+  for (const [label, color] of [[oppName + (home ? "" : " (home)"), ORANGE], [myName + (home ? " (home)" : ""), NAVY]]) {
+    lx -= ctx.measureText(label).width;
+    ctx.fillStyle = "#1b1f27";
+    ctx.fillText(label, lx, top + 8);
+    ctx.fillStyle = color;
+    ctx.fillRect(lx - 44, top + 18, 34, 6);
+    lx -= 80;
+  }
+
+  const top1 = top + CHART_TITLE;
+  const top2 = top1 + SCORE_PANEL + PANEL_GAP;
+  const bottom = top2 + LEAD_PANEL;
+
+  // Quarter bands with the number of subs in each
+  for (let q = firstQuarter; q < lastQuarter; q++) {
+    if (q % 2 === 1) {
+      ctx.fillStyle = "#f6f7fa";
+      ctx.fillRect(x(q * 10), top1, x(q * 10 + 10) - x(q * 10), bottom - top1);
+    }
+    const subs = points.filter((p) => p.kind === "sub" && p.min > q * 10 && p.min <= q * 10 + 10).length;
+    ctx.textAlign = "center";
+    ctx.fillStyle = GREY;
+    ctx.font = `700 22px ${FONT}`;
+    ctx.fillText(`Q${q + 1}`, x(q * 10 + 5), top1 + 8);
+    ctx.font = `400 18px ${FONT}`;
+    ctx.fillText(`${subs} sub${subs === 1 ? "" : "s"}`, x(q * 10 + 5), top1 + 36);
+  }
+
+  // Score panel
+  const highest = Math.max(10, ...points.map((p) => Math.max(p.us, p.them)));
+  const scoreStep = niceStep(highest, 10);
+  const maxScore = Math.ceil(highest / scoreStep) * scoreStep;
+  const y1 = (v) => top1 + SCORE_PANEL - (v / maxScore) * (SCORE_PANEL - 70);
+  ctx.font = `400 18px ${FONT}`;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "right";
+  for (let v = 0; v <= maxScore; v += scoreStep) {
+    ctx.strokeStyle = CHART_LINE;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(left, y1(v));
+    ctx.lineTo(right, y1(v));
+    ctx.stroke();
+    ctx.fillStyle = GREY;
+    ctx.fillText(String(v), left - 12, y1(v));
+  }
+  ctx.strokeStyle = "#9aa1b0";
+  ctx.setLineDash([6, 6]);
+  for (let q = firstQuarter + 1; q < lastQuarter; q++) {
+    ctx.beginPath();
+    ctx.moveTo(x(q * 10), top1);
+    ctx.lineTo(x(q * 10), bottom);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  const series = (key, color) => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 4;
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    points.forEach((p, i) => (i ? ctx.lineTo(x(p.min), y1(p[key])) : ctx.moveTo(x(p.min), y1(p[key]))));
+    ctx.stroke();
+    for (const p of points) {
+      ctx.beginPath();
+      ctx.arc(x(p.min), y1(p[key]), p.kind === "end" ? 7 : 5, 0, 2 * Math.PI);
+      ctx.fillStyle = p.kind === "end" ? color : "#fff";
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+  };
+  series("them", ORANGE);
+  series("us", NAVY);
+
+  ctx.font = `700 20px ${FONT}`;
+  ctx.textAlign = "center";
+  for (const p of points.filter((p) => p.kind === "end")) {
+    const label = `${p.us}-${p.them}`;
+    const w = ctx.measureText(label).width + 16;
+    const tx = Math.min(Math.max(x(p.min), left + w / 2), right - w / 2);
+    const ty = y1(Math.max(p.us, p.them)) - 32;
+    ctx.fillStyle = "#fff";
+    ctx.strokeStyle = NAVY;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(tx - w / 2, ty - 15, w, 30, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = NAVY;
+    ctx.fillText(label, tx, ty + 1);
+  }
+
+  // Lead panel
+  const leads = points.map((p) => p.us - p.them);
+  const maxLead = Math.max(4, Math.ceil(Math.max(...leads.map(Math.abs)) / 4) * 4);
+  const y2 = (v) => top2 + LEAD_PANEL / 2 - (v / maxLead) * (LEAD_PANEL / 2 - 10);
+  ctx.font = `400 18px ${FONT}`;
+  ctx.textAlign = "right";
+  for (const v of [-maxLead, -maxLead / 2, 0, maxLead / 2, maxLead]) {
+    ctx.strokeStyle = v === 0 ? "#9aa1b0" : CHART_LINE;
+    ctx.lineWidth = v === 0 ? 2 : 1;
+    ctx.beginPath();
+    ctx.moveTo(left, y2(v));
+    ctx.lineTo(right, y2(v));
+    ctx.stroke();
+    ctx.fillStyle = GREY;
+    ctx.fillText(v > 0 ? `+${v}` : String(v), left - 12, y2(v));
+  }
+  ctx.save();
+  ctx.translate(x0 + 4, top2 + LEAD_PANEL / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = "center";
+  ctx.font = `600 18px ${FONT}`;
+  ctx.fillText("Lead", 0, 0);
+  ctx.restore();
+
+  const area = new Path2D();
+  area.moveTo(x(points[0].min), y2(0));
+  points.forEach((p, i) => area.lineTo(x(p.min), y2(leads[i])));
+  area.lineTo(x(points.at(-1).min), y2(0));
+  area.closePath();
+  for (const [from, to, color] of [[top2, y2(0), "rgba(39, 174, 96, 0.75)"], [y2(0), bottom, "rgba(214, 48, 49, 0.75)"]]) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(left, from, right - left, to - from);
+    ctx.clip();
+    ctx.fillStyle = color;
+    ctx.fill(area);
+    ctx.restore();
+  }
+  ctx.font = `600 18px ${FONT}`;
+  ctx.textAlign = "center";
+  const best = Math.max(...leads);
+  const worst = Math.min(...leads);
+  const labelAt = (text, i, dy, color) => {
+    const half = ctx.measureText(text).width / 2;
+    ctx.fillStyle = color;
+    ctx.fillText(text, Math.min(Math.max(x(points[i].min), left + half), right - half), y2(leads[i]) + dy);
+  };
+  if (best > 0) labelAt(`biggest lead +${best}`, leads.indexOf(best), -16, "#1e7d46");
+  if (worst < 0) labelAt(`biggest deficit ${worst}`, leads.indexOf(worst), 18, "#9c2122");
+
+  ctx.fillStyle = GREY;
+  ctx.font = `400 18px ${FONT}`;
+  ctx.textBaseline = "top";
+  for (let t = tMin; t <= tMax; t += 5) ctx.fillText(String(t), x(t), bottom + 10);
+  ctx.fillText("Minutes played in the game", (left + right) / 2, bottom + 38);
+  ctx.restore();
 }
 
 function drawCourtOnCanvas(ctx, x, y, width) {

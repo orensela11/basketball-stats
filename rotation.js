@@ -57,17 +57,37 @@ export function quarterPlaysOut(rot, quarter) {
   return rot.clock < QUARTER_SECONDS || quarter === rot.quarter + 1;
 }
 
+// ---- Score over time ----
+// rot.timeline holds the score each time it is entered: {t: game seconds from the start
+// of Q1, us, them, kind: "start" | "sub" | "end"}.
+
+function gameSeconds(quarter, clock) {
+  return (quarter - 1) * QUARTER_SECONDS + QUARTER_SECONDS - clock;
+}
+
+function addPoint(rot, kind) {
+  rot.timeline ??= [];
+  rot.timeline.push({ t: gameSeconds(rot.quarter, rot.clock), us: rot.team, them: rot.opp, kind });
+}
+
 // Choosing the running quarter again only puts the clock back to 10:00.
 export function startQuarter(rot, quarter, teamScore, opp) {
   const leaving = rot.quarter !== null && quarter !== rot.quarter;
-  if (rot.quarter === null || (leaving && !quarterPlaysOut(rot, quarter))) {
+  const pickUp = rot.quarter === null || (leaving && !quarterPlaysOut(rot, quarter));
+  if (pickUp) {
     rot.team = teamScore;
     rot.opp = opp;
+    rot.timeline = [];
   } else {
     settle(rot, teamScore, opp, leaving ? 0 : rot.clock);
+    if (leaving) addPoint(rot, "end");
   }
+  const restart = !leaving && !pickUp;
   rot.quarter = quarter;
   rot.clock = QUARTER_SECONDS;
+  const start = gameSeconds(quarter, QUARTER_SECONDS);
+  if (restart) rot.timeline = (rot.timeline ?? []).filter((p) => p.t <= start);
+  if (pickUp || rot.timeline.at(-1)?.t !== start) addPoint(rot, "start");
 }
 
 // `out[i]` is replaced by `in[i]`; extra players coming in fill empty places.
@@ -81,6 +101,7 @@ export function substitutionProblem(rot, out, comingIn) {
 
 export function substitute(rot, out, comingIn, teamScore, opp, clock) {
   settle(rot, teamScore, opp, clock);
+  addPoint(rot, "sub");
   const onCourt = [...rot.onCourt];
   out.forEach((n, i) => (onCourt[onCourt.indexOf(n)] = comingIn[i]));
   onCourt.push(...comingIn.slice(out.length));
@@ -106,7 +127,14 @@ export function finishRotation(rot, teamScore, opp) {
   if (rot.quarter === null) return null;
   const done = structuredClone(rot);
   settle(done, teamScore, opp, 0);
-  return { seconds: done.seconds, plusMinus: done.plusMinus, teamPlusMinus: done.teamPlusMinus, opponent: opp };
+  addPoint(done, "end");
+  return {
+    seconds: done.seconds,
+    plusMinus: done.plusMinus,
+    teamPlusMinus: done.teamPlusMinus,
+    opponent: opp,
+    timeline: done.timeline,
+  };
 }
 
 export function formatClock(seconds) {

@@ -73,10 +73,7 @@ export function tableColumns(withNames = false, withPercentages = false, withPla
     columns.splice(columns.indexOf("FT") + 1, 0, "FT%");
   }
   if (withNames) columns.splice(1, 0, "Name");
-  if (withPlaying) {
-    columns.splice(withNames ? 2 : 1, 0, "MIN");
-    columns.push("+/-");
-  }
+  if (withPlaying) columns.push("min", "+/-");
   return columns;
 }
 
@@ -112,10 +109,7 @@ export function tableRow(label, s, names = null, withPercentages = false, time =
     values.splice(6, 0, percentage(s.ft_made, s.ft_missed));
   }
   if (names !== null) values.splice(1, 0, names[label] ?? "");
-  if (time) {
-    values.splice(names !== null ? 2 : 1, 0, formatClock(time.seconds));
-    values.push(formatPlusMinus(time.plusMinus));
-  }
+  if (time) values.push(formatClock(time.seconds), formatPlusMinus(time.plusMinus));
   return values;
 }
 
